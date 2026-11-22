@@ -91,6 +91,14 @@ class VitalsHistoryPoint(BaseModel):
     vitals: dict[str, str]
 
 
+class ConsultationContextOut(BaseModel):
+    """Display names for the Results header (who, where, which department)."""
+
+    doctor_name: str | None = None
+    department_name: str | None = None
+    hospital_name: str | None = None
+
+
 class ConsultationWorkspaceOut(BaseModel):
     consultation: ConsultationOut
     transcript: TranscriptOut
@@ -101,3 +109,4 @@ class ConsultationWorkspaceOut(BaseModel):
     summary: ClinicalSummaryOut | None = None
     recommendations: list[AiRecommendationOut] = []
     vitals_history: list[VitalsHistoryPoint] = []
+    context: ConsultationContextOut = ConsultationContextOut()

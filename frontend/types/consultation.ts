@@ -66,6 +66,12 @@ export interface VitalsHistoryPoint {
   vitals: Record<string, string>;
 }
 
+export interface ConsultationContext {
+  doctor_name: string | null;
+  department_name: string | null;
+  hospital_name: string | null;
+}
+
 export interface ConsultationWorkspace {
   consultation: Consultation;
   transcript: ConsultationTranscript;
@@ -76,6 +82,7 @@ export interface ConsultationWorkspace {
   summary: ClinicalSummary | null;
   recommendations: AiRecommendation[];
   vitals_history: VitalsHistoryPoint[];
+  context: ConsultationContext;
 }
 
 export interface ConsultationStartPayload {

@@ -12,12 +12,15 @@ from app.core.exceptions import AppError
 from app.dependencies.auth import CurrentUser, require_roles
 from app.dependencies.common import PaginationParams, pagination_params
 from app.models.enums import RoleName
+from app.models.hospital import Department, Hospital
+from app.models.user import User
 from app.repositories.ai_entity_repository import AiEntityRepository
 from app.repositories.ai_recommendation_repository import AiRecommendationRepository
 from app.repositories.clinical_summary_repository import ClinicalSummaryRepository
 from app.repositories.soap_note_repository import SoapNoteRepository
 from app.schemas.ai_schema import AiEntityOut, AiRecommendationOut, ClinicalSummaryOut, SoapNoteOut
 from app.schemas.consultation_schema import (
+    ConsultationContextOut,
     ConsultationOut,
     ConsultationStartRequest,
     ConsultationUpdateRequest,
@@ -96,8 +99,17 @@ async def get_consultation_workspace(
         consultation.patient_id, hospital_id=current.hospital
     )
 
+    doctor = await db.get(User, consultation.doctor_id)
+    department = await db.get(Department, consultation.department_id)
+    hospital = await db.get(Hospital, consultation.hospital_id)
+
     return ApiResponse(
         data=ConsultationWorkspaceOut(
+            context=ConsultationContextOut(
+                doctor_name=doctor.full_name if doctor else None,
+                department_name=department.name if department else None,
+                hospital_name=hospital.name if hospital else None,
+            ),
             consultation=ConsultationOut.model_validate(consultation),
             transcript=TranscriptOut.model_validate(transcript),
             patient=patient,

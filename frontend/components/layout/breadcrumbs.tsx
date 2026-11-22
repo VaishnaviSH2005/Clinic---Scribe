@@ -21,6 +21,7 @@ const SEGMENT_LABELS: Record<string, string> = {
   analytics: "Analytics",
   settings: "Settings",
   profile: "Profile",
+  results: "Results",
 };
 
 const DETAIL_LABELS: Record<string, string> = {

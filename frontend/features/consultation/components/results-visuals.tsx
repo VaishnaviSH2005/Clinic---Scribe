@@ -17,11 +17,11 @@ import {
 } from "recharts";
 import {
   Activity,
-  AlertTriangle,
   Check,
   FileText,
   Mic,
   Pill,
+  Sparkles,
   Stethoscope,
   X,
   type LucideIcon,
@@ -104,8 +104,8 @@ function StatTile({ icon: Icon, label, value, hint, tone = "default" }: StatTile
         </span>
         <div className="min-w-0">
           <p className="text-h4 leading-none text-text-primary">{value}</p>
-          <p className="mt-1 truncate text-caption text-text-secondary">{label}</p>
-          {hint && <p className="truncate text-caption text-text-secondary">{hint}</p>}
+          <p className="mt-1 text-caption leading-tight text-text-secondary">{label}</p>
+          {hint && <p className="text-caption leading-tight text-text-secondary">{hint}</p>}
         </div>
       </CardContent>
     </Card>
@@ -133,7 +133,6 @@ export function ResultsStatTiles({
   const symptoms = (entities?.symptoms ?? []).filter((s) => !s.negated).length;
   const denied = (entities?.symptoms ?? []).filter((s) => s.negated).length;
   const meds = (entities?.medications ?? []).filter((m) => !m.negated).length;
-  const redFlags = recommendations.filter((r) => r.is_red_flag).length;
   return (
     <Stagger className="grid grid-cols-2 gap-4 lg:grid-cols-5">
       <StaggerItem>
@@ -148,12 +147,7 @@ export function ResultsStatTiles({
         <StatTile icon={Pill} label="Medications mentioned" value={meds} />
       </StaggerItem>
       <StaggerItem>
-        <StatTile
-          icon={AlertTriangle}
-          label="AI red flags"
-          value={redFlags}
-          tone={redFlags > 0 ? "danger" : "default"}
-        />
+        <StatTile icon={Sparkles} label="AI suggestions generated" value={recommendations.length} />
       </StaggerItem>
       <StaggerItem>
         <StatTile icon={FileText} label="Documents attached" value={documentCount} />
@@ -171,7 +165,7 @@ const SEVERITY_META: { key: string; label: string; color: string }[] = [
   { key: "severe", label: "Severe", color: C.danger },
   { key: "moderate", label: "Moderate", color: C.warning },
   { key: "mild", label: "Mild", color: C.accent },
-  { key: "unspecified", label: "Severity not stated", color: C.muted },
+  { key: "unspecified", label: "Not stated", color: C.muted },
 ];
 
 export function SymptomSeverityChart({ entities }: { entities: AiEntities | null }) {
@@ -343,51 +337,78 @@ const VITAL_SPECS: VitalSpec[] = [
   },
 ];
 
-const TONE_BG: Record<Tone, string> = {
-  low: "bg-secondary/30",
-  normal: "bg-success/40",
-  high: "bg-danger/30",
-};
+const TONE_COLOR: Record<Tone, string> = { low: C.secondary, normal: C.success, high: C.danger };
 const TONE_LABEL: Record<Tone, { text: string; className: string }> = {
   low: { text: "Below typical range", className: "text-secondary" },
   normal: { text: "Within typical range", className: "text-success" },
   high: { text: "Above typical range", className: "text-danger" },
 };
 
-function RangeBar({ spec, raw }: { spec: VitalSpec; raw: string }) {
+// Semicircle gauge geometry: fraction 0 -> left end, 1 -> right end of the arc.
+const G = { cx: 70, cy: 66, r: 52 };
+const point = (fraction: number, radius = G.r) => {
+  const angle = Math.PI * (1 - fraction);
+  return { x: G.cx + radius * Math.cos(angle), y: G.cy - radius * Math.sin(angle) };
+};
+const arcPath = (from: number, to: number) => {
+  const a = point(from);
+  const b = point(to);
+  return `M ${a.x} ${a.y} A ${G.r} ${G.r} 0 0 1 ${b.x} ${b.y}`;
+};
+
+function VitalGauge({ spec, raw }: { spec: VitalSpec; raw: string }) {
   const value = spec.parse(raw);
   if (value === null) return null;
   const span = spec.max - spec.min;
-  const pct = (v: number) => Math.min(100, Math.max(0, ((v - spec.min) / span) * 100));
+  const fraction = (v: number) => Math.min(1, Math.max(0, (v - spec.min) / span));
   // Off-scale values fall outside every zone: below the scale is "low", above is "high".
   const zone = spec.zones.find((z) => value >= z.from && value < z.to);
   const tone: Tone = zone ? zone.tone : value < spec.min ? "low" : "high";
+  const tip = point(fraction(value), G.r - 12);
   return (
-    <div className="flex flex-col gap-1.5">
-      <div className="flex items-baseline justify-between gap-2">
-        <span className="text-body text-text-primary">{spec.label}</span>
-        <span className="text-body font-semibold text-text-primary">
-          {spec.display ? spec.display(raw) : `${raw} ${spec.unit}`}
-        </span>
-      </div>
-      <div className="relative h-3 w-full overflow-hidden rounded-full bg-border">
+    <div className="flex flex-col items-center rounded-xl border border-border bg-surface p-3">
+      <svg
+        viewBox="0 0 140 84"
+        className="w-full max-w-[200px]"
+        role="img"
+        aria-label={`${spec.label}: ${raw}`}
+      >
+        <path
+          d={arcPath(0, 1)}
+          stroke="#E5E7EB"
+          strokeWidth="12"
+          fill="none"
+          strokeLinecap="round"
+        />
         {spec.zones.map((z) => (
-          <span
+          <path
             key={`${z.from}-${z.tone}`}
-            className={cn("absolute top-0 h-full", TONE_BG[z.tone])}
-            style={{ left: `${pct(z.from)}%`, width: `${pct(z.to) - pct(z.from)}%` }}
+            d={arcPath(fraction(z.from), fraction(z.to))}
+            stroke={TONE_COLOR[z.tone]}
+            strokeOpacity={z.tone === tone ? 1 : 0.35}
+            strokeWidth="12"
+            fill="none"
           />
         ))}
-        <span
-          aria-hidden
-          className="absolute top-1/2 h-5 w-1.5 -translate-x-1/2 -translate-y-1/2 rounded-full bg-primary ring-2 ring-white"
-          style={{ left: `${pct(value)}%` }}
+        <line
+          x1={G.cx}
+          y1={G.cy}
+          x2={tip.x}
+          y2={tip.y}
+          stroke="#111827"
+          strokeWidth="3"
+          strokeLinecap="round"
         />
-      </div>
-      <div className="flex items-center justify-between gap-2 text-caption">
-        <span className="text-text-secondary">{spec.reference}</span>
-        <span className={TONE_LABEL[tone].className}>{TONE_LABEL[tone].text}</span>
-      </div>
+        <circle cx={G.cx} cy={G.cy} r="5" fill="#111827" />
+      </svg>
+      <p className="-mt-1 text-h5 text-text-primary">
+        {spec.display ? spec.display(raw) : `${raw} ${spec.unit}`}
+      </p>
+      <p className="text-body text-text-primary">{spec.label}</p>
+      <p className={cn("text-caption font-medium", TONE_LABEL[tone].className)}>
+        {TONE_LABEL[tone].text}
+      </p>
+      <p className="text-center text-caption text-text-secondary">{spec.reference}</p>
     </div>
   );
 }
@@ -403,9 +424,9 @@ export function VitalsRangeChart({ entities }: { entities: AiEntities | null }) 
       {present.length === 0 ? (
         <EmptyChart>No vitals were stated in this consultation.</EmptyChart>
       ) : (
-        <div className="flex flex-col gap-5">
+        <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-5">
           {present.map((spec) => (
-            <RangeBar key={spec.key} spec={spec} raw={vitals[spec.key] as string} />
+            <VitalGauge key={spec.key} spec={spec} raw={vitals[spec.key] as string} />
           ))}
         </div>
       )}
@@ -500,7 +521,7 @@ export function VitalsTrendChart({ history }: { history: VitalsHistoryPoint[] })
           A trend appears once this patient has at least two consultations with recorded vitals.
         </EmptyChart>
       ) : (
-        <div className="grid gap-6 md:grid-cols-2">
+        <div className="grid gap-6 md:grid-cols-2 xl:grid-cols-4">
           {charts.map(({ spec, rows }) => (
             <div key={spec.key}>
               <p className="mb-2 text-body font-medium text-text-primary">
@@ -512,7 +533,13 @@ export function VitalsTrendChart({ history }: { history: VitalsHistoryPoint[] })
                   <LineChart data={rows} margin={{ top: 8, right: 12, bottom: 0, left: -12 }}>
                     <CartesianGrid stroke={C.grid} strokeDasharray="3 3" vertical={false} />
                     <XAxis dataKey="label" tick={{ fontSize: 11 }} stroke={C.muted} />
-                    <YAxis tick={{ fontSize: 11 }} stroke={C.muted} domain={["auto", "auto"]} />
+                    <YAxis
+                      tick={{ fontSize: 11 }}
+                      stroke={C.muted}
+                      domain={["auto", "auto"]}
+                      allowDecimals={false}
+                      tickCount={5}
+                    />
                     <Tooltip />
                     {spec.series.length > 1 && <Legend iconType="circle" />}
                     {spec.series.map((s) => (

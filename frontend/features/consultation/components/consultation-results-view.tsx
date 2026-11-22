@@ -3,24 +3,13 @@
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useQuery } from "@tanstack/react-query";
-import {
-  AlertTriangle,
-  ArrowLeft,
-  Check,
-  Download,
-  FileImage,
-  FileText,
-  Loader2,
-  ShieldAlert,
-} from "lucide-react";
+import { AlertTriangle, ArrowLeft, Check, Download, Loader2, ShieldAlert } from "lucide-react";
 
-import { StatusBadge } from "@/components/badges/status-badge";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
-import { patientService } from "@/features/patients/services/patient.service";
 import { reportService } from "@/features/reports/services/report.service";
 import type { AiEntityItem } from "@/types/ai";
 
@@ -30,7 +19,6 @@ import {
 } from "../hooks/use-consultation-workspace";
 import { useConsultationDocuments } from "../hooks/use-consultation-documents";
 import {
-  EmptyStageState,
   FindingsTab,
   InsightsTab,
   ProcessingNotice,
@@ -45,6 +33,8 @@ import {
   VitalsRangeChart,
   VitalsTrendChart,
 } from "./results-visuals";
+import { AttachedDocumentsGallery, BodyMapCard } from "./results-imagery";
+import { ResultsHero } from "./results-hero";
 
 function EntityList({ items, emptyLabel }: { items: AiEntityItem[]; emptyLabel: string }) {
   const present = items.filter((i) => !i.negated);
@@ -140,11 +130,17 @@ export function ConsultationResultsView({ consultationId }: { consultationId: st
     recommendations,
     vitals_history,
     transcript,
+    context,
   } = data;
   const approved = consultation.status === "approved";
   const canApprove = consultation.status === "pending_review";
   const locked = approved;
   const redFlags = recommendations.filter((r) => r.is_red_flag);
+  const severityOrder = ["severe", "moderate", "mild"] as const;
+  const highestSeverity =
+    severityOrder.find((level) =>
+      (entities?.symptoms ?? []).some((symptom) => !symptom.negated && symptom.severity === level),
+    ) ?? null;
   const docs = documents.data ?? [];
   const shortId = `CS-${consultation.id.slice(0, 8).toUpperCase()}`;
   const when = new Date(consultation.started_at ?? consultation.created_at).toLocaleString();
@@ -157,17 +153,15 @@ export function ConsultationResultsView({ consultationId }: { consultationId: st
           <div className="flex flex-wrap items-center gap-3">
             <h1 className="text-h3 text-text-primary">Consultation Result</h1>
             <Badge variant="outline">#{shortId}</Badge>
-            <StatusBadge status={consultation.status} />
           </div>
           <p className="mt-1 text-body text-text-secondary">
             <Link
               href={`/patients/${patient.id}`}
               className="font-medium text-primary hover:underline"
             >
-              {patient.full_name}
+              View patient profile
             </Link>{" "}
-            · {patient.uhid} · {patient.age} yrs ·{" "}
-            <span className="capitalize">{patient.gender}</span> · {when}
+            · {when}
           </p>
         </div>
         <div className="flex flex-wrap items-center gap-2">
@@ -204,6 +198,16 @@ export function ConsultationResultsView({ consultationId }: { consultationId: st
         </div>
       )}
 
+      <ResultsHero
+        patient={patient}
+        consultation={consultation}
+        context={context}
+        primaryConcern={reasonForVisit}
+        highestSeverity={highestSeverity}
+        redFlagCount={redFlags.length}
+        followUpDate={report.data?.follow_up_date}
+      />
+
       <Tabs defaultValue="overview">
         <TabsList>
           <TabsTrigger value="overview">Overview</TabsTrigger>
@@ -222,8 +226,8 @@ export function ConsultationResultsView({ consultationId }: { consultationId: st
           />
 
           <div className="grid gap-4 lg:grid-cols-3">
+            <BodyMapCard entities={entities} />
             <SymptomSeverityChart entities={entities} />
-            <VitalsRangeChart entities={entities} />
             <AiPipelineCard
               hasTranscript={
                 (transcript.cleaned_transcript ?? transcript.raw_transcript).length > 0
@@ -236,16 +240,14 @@ export function ConsultationResultsView({ consultationId }: { consultationId: st
             />
           </div>
 
-          <div className="grid gap-4 lg:grid-cols-5">
-            <div className="lg:col-span-3">
-              <VitalsTrendChart history={vitals_history} />
-            </div>
-            <div className="lg:col-span-2">
-              <InsightsBreakdownChart recommendations={recommendations} />
-            </div>
-          </div>
+          <VitalsRangeChart entities={entities} />
 
-          <div className="grid gap-4 md:grid-cols-3">
+          <VitalsTrendChart history={vitals_history} />
+
+          {docs.length > 0 && <AttachedDocumentsGallery docs={docs} />}
+
+          <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-4">
+            <InsightsBreakdownChart recommendations={recommendations} />
             <OverviewCard title="Reason for consultation">
               <p className="text-body text-text-primary">{reasonForVisit || "Not recorded."}</p>
             </OverviewCard>
@@ -358,46 +360,7 @@ export function ConsultationResultsView({ consultationId }: { consultationId: st
         </TabsContent>
 
         <TabsContent value="documents">
-          {docs.length === 0 ? (
-            <Card>
-              <CardContent>
-                <EmptyStageState
-                  label="attached documents"
-                  readOnly
-                  onRetry={() => undefined}
-                  retryPending={false}
-                />
-              </CardContent>
-            </Card>
-          ) : (
-            <div className="grid gap-4 sm:grid-cols-2">
-              {docs.map((doc) => (
-                <Card key={doc.id}>
-                  <CardContent className="flex items-center gap-3 pt-6">
-                    {doc.file_type === "pdf" ? (
-                      <FileText className="h-8 w-8 shrink-0 text-danger" />
-                    ) : (
-                      <FileImage className="h-8 w-8 shrink-0 text-primary" />
-                    )}
-                    <div className="min-w-0 flex-1">
-                      <p className="truncate text-body font-medium text-text-primary">
-                        {doc.file_name}
-                      </p>
-                      <p className="text-caption text-text-secondary">
-                        {doc.file_type.toUpperCase()} ·{" "}
-                        {new Date(doc.created_at).toLocaleDateString()}
-                      </p>
-                    </div>
-                    <Button asChild variant="secondary" size="sm">
-                      <a href={patientService.documentDownloadUrl(doc.patient_id, doc.id)}>
-                        <Download className="h-3.5 w-3.5" /> Download
-                      </a>
-                    </Button>
-                  </CardContent>
-                </Card>
-              ))}
-            </div>
-          )}
+          <AttachedDocumentsGallery docs={docs} />
         </TabsContent>
       </Tabs>
     </div>

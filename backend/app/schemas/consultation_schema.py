@@ -82,6 +82,15 @@ class PatientContextOut(BaseModel):
     previous_consultations: list[PreviousConsultationOut]
 
 
+class VitalsHistoryPoint(BaseModel):
+    """One consultation's AI-extracted vitals (only values actually stated in that
+    consultation). Powers the vitals trend chart; never interpolated or estimated."""
+
+    consultation_id: uuid.UUID
+    recorded_at: datetime
+    vitals: dict[str, str]
+
+
 class ConsultationWorkspaceOut(BaseModel):
     consultation: ConsultationOut
     transcript: TranscriptOut
@@ -91,3 +100,4 @@ class ConsultationWorkspaceOut(BaseModel):
     soap: SoapNoteOut | None = None
     summary: ClinicalSummaryOut | None = None
     recommendations: list[AiRecommendationOut] = []
+    vitals_history: list[VitalsHistoryPoint] = []

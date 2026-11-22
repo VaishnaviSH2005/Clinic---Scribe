@@ -259,11 +259,7 @@ async def upload_document(
         # A document may only be attached to a consultation of this patient, in this hospital,
         # that the uploading doctor owns (no cross-tenant / cross-doctor attachment, IDOR-safe).
         consultation = await ConsultationRepository(db).get_by_id(consultation_id, hospital_id=hospital_id)
-        if (
-            consultation is None
-            or consultation.patient_id != patient.id
-            or consultation.doctor_id != uploaded_by
-        ):
+        if consultation is None or consultation.patient_id != patient.id or consultation.doctor_id != uploaded_by:
             raise NotFoundError(
                 "The requested consultation could not be located.", error_code="CONSULTATION_NOT_FOUND"
             )

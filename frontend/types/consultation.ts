@@ -60,6 +60,12 @@ export interface ConsultationPatientContext {
   previous_consultations: PreviousConsultation[];
 }
 
+export interface VitalsHistoryPoint {
+  consultation_id: string;
+  recorded_at: string;
+  vitals: Record<string, string>;
+}
+
 export interface ConsultationWorkspace {
   consultation: Consultation;
   transcript: ConsultationTranscript;
@@ -69,6 +75,7 @@ export interface ConsultationWorkspace {
   soap: SoapNote | null;
   summary: ClinicalSummary | null;
   recommendations: AiRecommendation[];
+  vitals_history: VitalsHistoryPoint[];
 }
 
 export interface ConsultationStartPayload {

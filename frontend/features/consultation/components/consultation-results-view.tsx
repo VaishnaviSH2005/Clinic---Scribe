@@ -22,7 +22,7 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { patientService } from "@/features/patients/services/patient.service";
 import { reportService } from "@/features/reports/services/report.service";
-import type { AiEntities, AiEntityItem } from "@/types/ai";
+import type { AiEntityItem } from "@/types/ai";
 
 import {
   useConsultationActions,
@@ -37,14 +37,14 @@ import {
   SoapTab,
   SummaryTab,
 } from "./ai-assistant-panel";
-
-const VITAL_LABELS: Record<string, string> = {
-  blood_pressure: "Blood pressure",
-  pulse: "Heart rate",
-  temperature: "Temperature",
-  spo2: "SpO₂",
-  respiratory_rate: "Respiratory rate",
-};
+import {
+  AiPipelineCard,
+  InsightsBreakdownChart,
+  ResultsStatTiles,
+  SymptomSeverityChart,
+  VitalsRangeChart,
+  VitalsTrendChart,
+} from "./results-visuals";
 
 function EntityList({ items, emptyLabel }: { items: AiEntityItem[]; emptyLabel: string }) {
   const present = items.filter((i) => !i.negated);
@@ -84,29 +84,6 @@ function OverviewCard({ title, children }: { title: string; children: React.Reac
       </CardHeader>
       <CardContent>{children}</CardContent>
     </Card>
-  );
-}
-
-function VitalsCard({ entities }: { entities: AiEntities | null }) {
-  const vitals = Object.entries(entities?.vitals ?? {}).filter(([, v]) => !!v);
-  return (
-    <OverviewCard title="Vitals & investigations">
-      {vitals.length === 0 ? (
-        <p className="text-caption text-text-secondary">
-          No vitals were stated in the consultation. Investigation values are not extracted from
-          attached documents.
-        </p>
-      ) : (
-        <dl className="grid grid-cols-2 gap-3 sm:grid-cols-3">
-          {vitals.map(([key, value]) => (
-            <div key={key} className="rounded-md border border-border p-3">
-              <dt className="text-caption text-text-secondary">{VITAL_LABELS[key] ?? key}</dt>
-              <dd className="text-body-lg font-medium text-text-primary">{String(value)}</dd>
-            </div>
-          ))}
-        </dl>
-      )}
-    </OverviewCard>
   );
 }
 
@@ -153,7 +130,17 @@ export function ConsultationResultsView({ consultationId }: { consultationId: st
     );
   }
 
-  const { consultation, patient, ai_status, soap, summary, entities, recommendations } = data;
+  const {
+    consultation,
+    patient,
+    ai_status,
+    soap,
+    summary,
+    entities,
+    recommendations,
+    vitals_history,
+    transcript,
+  } = data;
   const approved = consultation.status === "approved";
   const canApprove = consultation.status === "pending_review";
   const locked = approved;
@@ -227,6 +214,37 @@ export function ConsultationResultsView({ consultationId }: { consultationId: st
         </TabsList>
 
         <TabsContent value="overview" className="flex flex-col gap-4 pt-4">
+          <ResultsStatTiles
+            entities={entities}
+            recommendations={recommendations}
+            documentCount={docs.length}
+            audioSeconds={transcript.audio_duration_seconds}
+          />
+
+          <div className="grid gap-4 lg:grid-cols-3">
+            <SymptomSeverityChart entities={entities} />
+            <VitalsRangeChart entities={entities} />
+            <AiPipelineCard
+              hasTranscript={
+                (transcript.cleaned_transcript ?? transcript.raw_transcript).length > 0
+              }
+              entities={entities}
+              hasSoap={!!soap}
+              hasSummary={!!summary}
+              hasRecommendations={recommendations.length > 0}
+              failedStage={ai_status.failed_stage}
+            />
+          </div>
+
+          <div className="grid gap-4 lg:grid-cols-5">
+            <div className="lg:col-span-3">
+              <VitalsTrendChart history={vitals_history} />
+            </div>
+            <div className="lg:col-span-2">
+              <InsightsBreakdownChart recommendations={recommendations} />
+            </div>
+          </div>
+
           <div className="grid gap-4 md:grid-cols-3">
             <OverviewCard title="Reason for consultation">
               <p className="text-body text-text-primary">{reasonForVisit || "Not recorded."}</p>
@@ -280,8 +298,6 @@ export function ConsultationResultsView({ consultationId }: { consultationId: st
               />
             </OverviewCard>
           </div>
-
-          <VitalsCard entities={entities} />
 
           <Card>
             <CardHeader>

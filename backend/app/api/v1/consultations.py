@@ -23,6 +23,7 @@ from app.schemas.consultation_schema import (
     ConsultationUpdateRequest,
     ConsultationWorkspaceOut,
     TranscriptOut,
+    VitalsHistoryPoint,
 )
 from app.schemas.response import ApiListResponse, ApiResponse, Pagination
 from app.services import ai_pipeline_service, consultation_service
@@ -91,6 +92,9 @@ async def get_consultation_workspace(
     soap = await SoapNoteRepository(db).get_by_consultation_id(consultation.id)
     summary = await ClinicalSummaryRepository(db).get_by_consultation_id(consultation.id)
     recommendations = await AiRecommendationRepository(db).list_by_consultation_id(consultation.id)
+    vitals_rows = await AiEntityRepository(db).list_vitals_for_patient(
+        consultation.patient_id, hospital_id=current.hospital
+    )
 
     return ApiResponse(
         data=ConsultationWorkspaceOut(
@@ -102,6 +106,11 @@ async def get_consultation_workspace(
             soap=SoapNoteOut.model_validate(soap) if soap else None,
             summary=ClinicalSummaryOut.model_validate(summary) if summary else None,
             recommendations=[AiRecommendationOut.model_validate(row) for row in recommendations],
+            # oldest -> newest so charts read left to right
+            vitals_history=[
+                VitalsHistoryPoint(consultation_id=cid, recorded_at=at, vitals={k: str(v) for k, v in vit.items()})
+                for cid, at, vit in reversed(vitals_rows)
+            ],
         )
     )
 

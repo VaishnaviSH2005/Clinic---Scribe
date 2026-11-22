@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
+import { useRouter } from "next/navigation";
 import { AlertTriangle, Loader2 } from "lucide-react";
 
 import { ConfirmDialog } from "@/components/dialogs/confirm-dialog";
@@ -13,7 +14,8 @@ import {
   useConsultationActions,
   useConsultationWorkspace,
 } from "../hooks/use-consultation-workspace";
-import { AiAssistantPanel } from "./ai-assistant-panel";
+import { ConsultationDocumentsPanel } from "./consultation-documents-panel";
+import { ConsultationStepper } from "./consultation-stepper";
 import { ConsultationHeader } from "./consultation-header";
 import { ConsultationNotesPanel } from "./consultation-notes-panel";
 import { ConsultationToolbar } from "./consultation-toolbar";
@@ -41,6 +43,7 @@ function getAudioDurationSeconds(file: File): Promise<number> {
 export function ConsultationWorkspaceView({ consultationId }: { consultationId: string }) {
   const { data, isLoading, isError } = useConsultationWorkspace(consultationId);
   const actions = useConsultationActions(consultationId);
+  const router = useRouter();
   // Live captions are a best-effort side channel fed from the recorder's microphone tap;
   // recording and the accurate post-Stop transcript never depend on them.
   const live = useLiveCaptions(consultationId);
@@ -66,7 +69,6 @@ export function ConsultationWorkspaceView({ consultationId }: { consultationId: 
     actions.resume.isPending ||
     actions.stop.isPending ||
     actions.saveDraft.isPending ||
-    actions.approve.isPending ||
     actions.cancel.isPending;
 
   if (isLoading) {
@@ -94,10 +96,10 @@ export function ConsultationWorkspaceView({ consultationId }: { consultationId: 
     );
   }
 
-  const { consultation, transcript, patient, ai_status, soap, summary, entities, recommendations } =
-    data;
+  const { consultation, transcript, patient, ai_status } = data;
   const isReadOnly = consultation.status === "approved" || consultation.status === "pending_review";
-  const aiContentReadOnly = consultation.status === "approved";
+  const hasTranscript = (transcript.cleaned_transcript ?? transcript.raw_transcript).length > 0;
+  const canViewResults = hasTranscript || isReadOnly;
   const isAiProcessing = consultation.status === "ai_processing";
 
   const handleStartRecording = async () => {
@@ -151,8 +153,8 @@ export function ConsultationWorkspaceView({ consultationId }: { consultationId: 
       {isAiProcessing && (
         <div className="flex items-center gap-2 border-b border-border bg-surface px-6 py-2 text-body text-text-secondary">
           <Loader2 className="h-4 w-4 animate-spin text-primary" />
-          AI is processing the recording. Results will appear in the AI Assistant panel when
-          complete.
+          Audio is being validated and transcribed. &ldquo;View Results&rdquo; unlocks when the
+          transcript is ready.
         </div>
       )}
 
@@ -160,6 +162,11 @@ export function ConsultationWorkspaceView({ consultationId }: { consultationId: 
         <PatientContextPanel patient={patient} />
 
         <main className="flex min-w-0 flex-1 flex-col gap-4 overflow-y-auto p-6">
+          <ConsultationStepper
+            hasAudio={!!transcript.audio_file_url}
+            hasTranscript={hasTranscript}
+            processing={isAiProcessing}
+          />
           <RecordingStatusCard
             status={recorder.status}
             elapsedSeconds={recorder.elapsedSeconds}
@@ -172,23 +179,13 @@ export function ConsultationWorkspaceView({ consultationId }: { consultationId: 
             liveCaptions={live.captions}
             liveState={live.state}
           />
+          <ConsultationDocumentsPanel
+            patientId={patient.id}
+            consultationId={consultation.id}
+            readOnly={consultation.status === "approved"}
+          />
           <ConsultationNotesPanel consultation={consultation} readOnly={isReadOnly} />
         </main>
-
-        <AiAssistantPanel
-          aiStatus={ai_status}
-          soap={soap}
-          summary={summary}
-          entities={entities}
-          recommendations={recommendations}
-          readOnly={aiContentReadOnly}
-          onRetry={(stage) => actions.retryStage.mutate(stage)}
-          retryPending={actions.retryStage.isPending}
-          onSaveSoap={(payload) => actions.updateSoap.mutate(payload)}
-          savingSoap={actions.updateSoap.isPending}
-          onSaveSummary={(payload) => actions.updateSummary.mutate(payload)}
-          savingSummary={actions.updateSummary.isPending}
-        />
       </div>
 
       <ConsultationToolbar
@@ -201,7 +198,8 @@ export function ConsultationWorkspaceView({ consultationId }: { consultationId: 
         onStop={() => void handleStop()}
         onUploadRecording={(file) => void handleUploadRecording(file)}
         onSaveDraft={() => void handleSaveDraft()}
-        onApprove={() => actions.approve.mutate()}
+        canViewResults={canViewResults}
+        onViewResults={() => router.push(`/consultations/${consultationId}/results`)}
         onCancel={() => setCancelOpen(true)}
       />
 

@@ -12,6 +12,7 @@ from app.core.config import settings
 from app.core.exceptions import AppError, ConflictError, NotFoundError
 from app.models.enums import DocumentFileType, TimelineEventType
 from app.models.patient import Document, MedicalProfile, Patient, TimelineEvent
+from app.repositories.consultation_repository import ConsultationRepository
 from app.repositories.document_repository import DocumentRepository
 from app.repositories.medical_profile_repository import MedicalProfileRepository
 from app.repositories.patient_repository import PatientRepository
@@ -228,9 +229,18 @@ async def list_timeline(db: AsyncSession, *, patient_id: uuid.UUID, hospital_id:
     return await TimelineEventRepository(db).list_by_patient(patient_id)
 
 
-async def list_documents(db: AsyncSession, *, patient_id: uuid.UUID, hospital_id: uuid.UUID) -> list[Document]:
+async def list_documents(
+    db: AsyncSession,
+    *,
+    patient_id: uuid.UUID,
+    hospital_id: uuid.UUID,
+    consultation_id: uuid.UUID | None = None,
+) -> list[Document]:
     await get_patient(db, patient_id=patient_id, hospital_id=hospital_id)
-    return await DocumentRepository(db).list_by_patient(patient_id)
+    documents = await DocumentRepository(db).list_by_patient(patient_id)
+    if consultation_id is not None:
+        documents = [d for d in documents if d.consultation_id == consultation_id]
+    return documents
 
 
 async def upload_document(
@@ -241,8 +251,22 @@ async def upload_document(
     file: UploadFile,
     uploaded_by: uuid.UUID,
     category: str | None,
+    consultation_id: uuid.UUID | None = None,
 ) -> Document:
     patient = await get_patient(db, patient_id=patient_id, hospital_id=hospital_id, include_archived=False)
+
+    if consultation_id is not None:
+        # A document may only be attached to a consultation of this patient, in this hospital,
+        # that the uploading doctor owns (no cross-tenant / cross-doctor attachment, IDOR-safe).
+        consultation = await ConsultationRepository(db).get_by_id(consultation_id, hospital_id=hospital_id)
+        if (
+            consultation is None
+            or consultation.patient_id != patient.id
+            or consultation.doctor_id != uploaded_by
+        ):
+            raise NotFoundError(
+                "The requested consultation could not be located.", error_code="CONSULTATION_NOT_FOUND"
+            )
 
     relative_url, extension, size_bytes = await save_upload(file, subdir=f"patients/{patient.id}")
 
@@ -251,6 +275,7 @@ async def upload_document(
         patient_id=patient.id,
         hospital_id=hospital_id,
         uploaded_by=uploaded_by,
+        consultation_id=consultation_id,
         file_name=file.filename or f"document.{extension}",
         file_type=DocumentFileType(extension),
         file_url=relative_url,

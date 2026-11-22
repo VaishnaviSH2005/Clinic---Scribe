@@ -7,6 +7,7 @@ from fastapi.responses import FileResponse
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.database import get_db
+from app.core.exceptions import ForbiddenError
 from app.dependencies.auth import CurrentUser, require_roles, resolve_hospital_scope
 from app.dependencies.common import PaginationParams, pagination_params
 from app.models.enums import RoleName
@@ -241,11 +242,14 @@ async def get_patient_appointments(
 async def list_documents(
     patient_id: uuid.UUID,
     hospital_id: uuid.UUID | None = Query(default=None),
+    consultation_id: uuid.UUID | None = Query(default=None),
     db: AsyncSession = Depends(get_db),
     current: CurrentUser = Depends(require_roles(*READ_ROLES)),
 ) -> ApiResponse[list[DocumentOut]]:
     scope_id = await resolve_hospital_scope(db, current, hospital_id)
-    documents = await patient_service.list_documents(db, patient_id=patient_id, hospital_id=scope_id)
+    documents = await patient_service.list_documents(
+        db, patient_id=patient_id, hospital_id=scope_id, consultation_id=consultation_id
+    )
     return ApiResponse(data=[DocumentOut.model_validate(d) for d in documents])
 
 
@@ -254,9 +258,12 @@ async def upload_document(
     patient_id: uuid.UUID,
     file: UploadFile = File(...),
     category: str | None = Form(default=None),
+    consultation_id: uuid.UUID | None = Form(default=None),
     db: AsyncSession = Depends(get_db),
     current: CurrentUser = Depends(require_roles(*DOCUMENT_ROLES)),
 ) -> ApiResponse[DocumentOut]:
+    if consultation_id is not None and current.role != RoleName.doctor:
+        raise ForbiddenError("Only the treating doctor can attach documents to a consultation.")
     document = await patient_service.upload_document(
         db,
         patient_id=patient_id,
@@ -264,6 +271,7 @@ async def upload_document(
         file=file,
         uploaded_by=current.user.id,
         category=category,
+        consultation_id=consultation_id,
     )
     await db.commit()
     return ApiResponse(data=DocumentOut.model_validate(document), message="Document uploaded successfully.")

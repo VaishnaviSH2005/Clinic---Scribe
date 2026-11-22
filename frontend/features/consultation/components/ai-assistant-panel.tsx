@@ -38,7 +38,7 @@ const CONFIDENCE_VARIANT: Record<ConfidenceLevel, "success" | "warning" | "dange
   low: "danger",
 };
 
-function ConfidenceBadge({ level }: { level: ConfidenceLevel | null | undefined }) {
+export function ConfidenceBadge({ level }: { level: ConfidenceLevel | null | undefined }) {
   if (!level) return null;
   return (
     <Badge variant={CONFIDENCE_VARIANT[level]} className="capitalize">
@@ -47,7 +47,7 @@ function ConfidenceBadge({ level }: { level: ConfidenceLevel | null | undefined 
   );
 }
 
-function ProcessingNotice({ aiStatus }: { aiStatus: AiStatus }) {
+export function ProcessingNotice({ aiStatus }: { aiStatus: AiStatus }) {
   if (aiStatus.stage === "queued" || aiStatus.stage.startsWith("processing")) {
     return (
       <div className="bg-muted flex items-center gap-2 rounded-md border border-border px-3 py-2 text-caption text-text-secondary">
@@ -161,7 +161,7 @@ export function AiAssistantPanel({
   );
 }
 
-function ContentBadgeRow({
+export function ContentBadgeRow({
   aiGenerated,
   editedByDoctor,
 }: {
@@ -183,7 +183,7 @@ function ContentBadgeRow({
   );
 }
 
-function SoapTab({
+export function SoapTab({
   soap,
   readOnly,
   onSave,
@@ -261,14 +261,14 @@ function SoapTab({
       ))}
       {!readOnly && (
         <Button size="sm" onClick={() => onSave(fields)} disabled={!dirty} loading={saving}>
-          Save changes
+          Save draft
         </Button>
       )}
     </div>
   );
 }
 
-function SummaryTab({
+export function SummaryTab({
   summary,
   readOnly,
   onSave,
@@ -352,14 +352,14 @@ function SummaryTab({
       ))}
       {!readOnly && (
         <Button size="sm" onClick={() => onSave(fields)} disabled={!dirty} loading={saving}>
-          Save changes
+          Save draft
         </Button>
       )}
     </div>
   );
 }
 
-function FindingsTab({
+export function FindingsTab({
   entities,
   onRetry,
   retryPending,
@@ -437,7 +437,7 @@ function FindingsTab({
   );
 }
 
-function InsightsTab({
+export function InsightsTab({
   recommendations,
   onRetry,
   retryPending,
@@ -516,7 +516,7 @@ function InsightsTab({
   );
 }
 
-function RecommendationCard({ item }: { item: AiRecommendation }) {
+export function RecommendationCard({ item }: { item: AiRecommendation }) {
   return (
     <div className="rounded-md border border-border p-3">
       <p className="text-body text-text-primary">{item.content}</p>
@@ -530,7 +530,7 @@ function RecommendationCard({ item }: { item: AiRecommendation }) {
   );
 }
 
-function EmptyStageState({
+export function EmptyStageState({
   label,
   onRetry,
   retryPending,

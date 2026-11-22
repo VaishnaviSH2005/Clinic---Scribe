@@ -31,6 +31,18 @@ class DocumentRepository:
         )
         return list(result.scalars().all())
 
+    async def list_by_consultation(self, consultation_id: uuid.UUID, *, hospital_id: uuid.UUID) -> list[Document]:
+        result = await self.db.execute(
+            select(Document)
+            .where(
+                Document.consultation_id == consultation_id,
+                Document.hospital_id == hospital_id,
+                Document.deleted_at.is_(None),
+            )
+            .order_by(Document.created_at.desc())
+        )
+        return list(result.scalars().all())
+
     async def create(self, document: Document) -> Document:
         self.db.add(document)
         await self.db.flush()

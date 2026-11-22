@@ -67,13 +67,19 @@ export const patientService = {
   getAppointments: (id: string, hospitalId?: string) =>
     apiClient.get<Appointment[]>(scoped(`/patients/${id}/appointments`, hospitalId)),
 
-  getDocuments: (id: string, hospitalId?: string) =>
-    apiClient.get<PatientDocument[]>(scoped(`/patients/${id}/documents`, hospitalId)),
+  getDocuments: (id: string, hospitalId?: string, consultationId?: string) =>
+    apiClient.get<PatientDocument[]>(
+      scoped(
+        `/patients/${id}/documents${consultationId ? `?consultation_id=${consultationId}` : ""}`,
+        hospitalId,
+      ),
+    ),
 
-  uploadDocument: (id: string, file: File, category?: string) => {
+  uploadDocument: (id: string, file: File, category?: string, consultationId?: string) => {
     const formData = new FormData();
     formData.append("file", file);
     if (category) formData.append("category", category);
+    if (consultationId) formData.append("consultation_id", consultationId);
     return apiClient.postForm<PatientDocument>(`/patients/${id}/documents`, formData);
   },
 

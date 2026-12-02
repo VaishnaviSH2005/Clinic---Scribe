@@ -34,6 +34,7 @@ import {
   VitalsTrendChart,
 } from "./results-visuals";
 import { AttachedDocumentsGallery, BodyMapCard } from "./results-imagery";
+import { HeartRiskCard } from "./heart-risk-card";
 import { ResultsHero } from "./results-hero";
 
 function EntityList({ items, emptyLabel }: { items: AiEntityItem[]; emptyLabel: string }) {
@@ -225,6 +226,8 @@ export function ConsultationResultsView({ consultationId }: { consultationId: st
             audioSeconds={transcript.audio_duration_seconds}
           />
 
+          <HeartRiskCard consultationId={consultationId} />
+
           <div className="grid gap-4 lg:grid-cols-3">
             <BodyMapCard entities={entities} />
             <SymptomSeverityChart entities={entities} />
@@ -246,7 +249,7 @@ export function ConsultationResultsView({ consultationId }: { consultationId: st
 
           {docs.length > 0 && <AttachedDocumentsGallery docs={docs} />}
 
-          <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-4">
+          <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-3">
             <InsightsBreakdownChart recommendations={recommendations} />
             <OverviewCard title="Reason for consultation">
               <p className="text-body text-text-primary">{reasonForVisit || "Not recorded."}</p>
@@ -266,11 +269,6 @@ export function ConsultationResultsView({ consultationId }: { consultationId: st
                   ))}
                 </ul>
               )}
-            </OverviewCard>
-            <OverviewCard title="Risk assessment">
-              <p className="text-caption text-text-secondary">
-                Not assessed. CliniScribe does not compute a validated risk score, so none is shown.
-              </p>
             </OverviewCard>
           </div>
 

@@ -29,7 +29,8 @@ from app.schemas.consultation_schema import (
     VitalsHistoryPoint,
 )
 from app.schemas.response import ApiListResponse, ApiResponse, Pagination
-from app.services import ai_pipeline_service, consultation_service
+from app.schemas.risk_schema import RiskAssessmentOut, RiskRunRequest, RiskStateOut
+from app.services import ai_pipeline_service, consultation_service, risk_service
 
 router = APIRouter(prefix="/consultations", tags=["consultations"])
 
@@ -125,6 +126,36 @@ async def get_consultation_workspace(
             ],
         )
     )
+
+
+@router.get("/{consultation_id}/risk")
+async def get_risk(
+    consultation_id: uuid.UUID,
+    db: AsyncSession = Depends(get_db),
+    current: CurrentUser = Depends(require_roles(RoleName.doctor)),
+) -> ApiResponse[RiskStateOut]:
+    # get_workspace enforces hospital scope + treating-doctor ownership (IDOR-safe).
+    consultation, _transcript, patient = await consultation_service.get_workspace(
+        db, consultation_id=consultation_id, hospital_id=current.hospital, doctor_id=current.user.id
+    )
+    return ApiResponse(data=await risk_service.get_state(db, consultation=consultation, patient=patient))
+
+
+@router.post("/{consultation_id}/risk")
+async def run_risk(
+    consultation_id: uuid.UUID,
+    body: RiskRunRequest,
+    db: AsyncSession = Depends(get_db),
+    current: CurrentUser = Depends(require_roles(RoleName.doctor)),
+) -> ApiResponse[RiskAssessmentOut]:
+    consultation, _transcript, patient = await consultation_service.get_workspace(
+        db, consultation_id=consultation_id, hospital_id=current.hospital, doctor_id=current.user.id
+    )
+    assessment = await risk_service.run_assessment(
+        db, consultation=consultation, patient=patient, typed_inputs=body.inputs, user_id=current.user.id
+    )
+    await db.commit()
+    return ApiResponse(data=assessment, message="Risk assessment saved.")
 
 
 @router.patch("/{consultation_id}")

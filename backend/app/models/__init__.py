@@ -13,6 +13,7 @@ from app.models.hospital import Department, Hospital, Role, Subscription
 from app.models.patient import Document, MedicalProfile, Patient, PatientAiSummary, TimelineEvent
 from app.models.platform import AuditLog, Notification, Setting
 from app.models.report import Report, ReportVersion
+from app.models.risk import RiskAssessment
 from app.models.user import PasswordResetToken, Session, User
 
 __all__ = [
@@ -37,6 +38,7 @@ __all__ = [
     "Setting",
     "Report",
     "ReportVersion",
+    "RiskAssessment",
     "PasswordResetToken",
     "Session",
     "User",

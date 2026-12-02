@@ -1,0 +1,562 @@
+{
+  "disease": "heart_disease",
+  "model": "RandomForestClassifier (300 trees, min_samples_leaf=3) with random feature masking",
+  "trained_at": "2026-12-02T05:15:12+00:00",
+  "library_versions": {
+    "scikit-learn": "1.7.2",
+    "numpy": "2.2.6"
+  },
+  "model_sha256": "172db829dcbdfee861eb9be16e81dc950f5f344739de3a9f67c8f2faf1d10277",
+  "data": {
+    "name": "UCI Heart Disease (Cleveland, Hungary, Switzerland, VA Long Beach)",
+    "url": "https://archive.ics.uci.edu/dataset/45/heart+disease",
+    "licence": "CC BY 4.0",
+    "citation": "Janosi A., Steinbrunn W., Pfisterer M., Detrano R. (1988). Heart Disease. UCI Machine Learning Repository.",
+    "rows": 920,
+    "positive_rows": 509,
+    "target": "any angiographic heart disease (original label num > 0)",
+    "missing_share": {
+      "age": 0.0,
+      "sex": 0.0,
+      "cp": 0.0,
+      "trestbps": 0.065,
+      "chol": 0.22,
+      "fbs": 0.098,
+      "restecg": 0.002,
+      "thalach": 0.06,
+      "exang": 0.06,
+      "oldpeak": 0.067
+    },
+    "excluded_columns": [
+      "slope",
+      "ca",
+      "thal"
+    ]
+  },
+  "features": [
+    "age",
+    "sex",
+    "cp",
+    "trestbps",
+    "chol",
+    "fbs",
+    "restecg",
+    "thalach",
+    "exang",
+    "oldpeak"
+  ],
+  "missing_value_strategy": "Training rows are duplicated 4x with random features blanked (0-70 % per row); scikit-learn's Random Forest routes missing values natively.",
+  "bands": {
+    "low_below": 0.35,
+    "high_from": 0.65
+  },
+  "cross_validation": {
+    "scheme": "5-fold stratified x 3 repeats",
+    "results": {
+      "rf_masked": {
+        "all_inputs": {
+          "roc_auc": {
+            "mean": 0.8703,
+            "sd": 0.0244
+          },
+          "pr_auc": {
+            "mean": 0.8734,
+            "sd": 0.0265
+          },
+          "brier": {
+            "mean": 0.1435,
+            "sd": 0.0141
+          },
+          "accuracy": {
+            "mean": 0.8,
+            "sd": 0.0288
+          },
+          "sensitivity": {
+            "mean": 0.8264,
+            "sd": 0.0388
+          },
+          "specificity": {
+            "mean": 0.7673,
+            "sd": 0.0481
+          }
+        },
+        "age_sex_bp_only": {
+          "roc_auc": {
+            "mean": 0.692,
+            "sd": 0.0362
+          },
+          "pr_auc": {
+            "mean": 0.6998,
+            "sd": 0.0464
+          },
+          "brier": {
+            "mean": 0.2219,
+            "sd": 0.0107
+          },
+          "accuracy": {
+            "mean": 0.6399,
+            "sd": 0.025
+          },
+          "sensitivity": {
+            "mean": 0.7683,
+            "sd": 0.1294
+          },
+          "specificity": {
+            "mean": 0.4811,
+            "sd": 0.1404
+          }
+        },
+        "age_sex_bp_chest_pain": {
+          "roc_auc": {
+            "mean": 0.8247,
+            "sd": 0.0212
+          },
+          "pr_auc": {
+            "mean": 0.8181,
+            "sd": 0.0295
+          },
+          "brier": {
+            "mean": 0.1665,
+            "sd": 0.0096
+          },
+          "accuracy": {
+            "mean": 0.7641,
+            "sd": 0.0253
+          },
+          "sensitivity": {
+            "mean": 0.8388,
+            "sd": 0.0635
+          },
+          "specificity": {
+            "mean": 0.6716,
+            "sd": 0.0801
+          }
+        },
+        "random_30pct_missing": {
+          "roc_auc": {
+            "mean": 0.8475,
+            "sd": 0.0255
+          },
+          "pr_auc": {
+            "mean": 0.8623,
+            "sd": 0.0243
+          },
+          "brier": {
+            "mean": 0.1571,
+            "sd": 0.0138
+          },
+          "accuracy": {
+            "mean": 0.7714,
+            "sd": 0.0268
+          },
+          "sensitivity": {
+            "mean": 0.8205,
+            "sd": 0.0316
+          },
+          "specificity": {
+            "mean": 0.7105,
+            "sd": 0.0451
+          }
+        },
+        "random_50pct_missing": {
+          "roc_auc": {
+            "mean": 0.8088,
+            "sd": 0.0294
+          },
+          "pr_auc": {
+            "mean": 0.8273,
+            "sd": 0.0302
+          },
+          "brier": {
+            "mean": 0.1768,
+            "sd": 0.0145
+          },
+          "accuracy": {
+            "mean": 0.7399,
+            "sd": 0.0389
+          },
+          "sensitivity": {
+            "mean": 0.8094,
+            "sd": 0.045
+          },
+          "specificity": {
+            "mean": 0.6538,
+            "sd": 0.0656
+          }
+        }
+      },
+      "rf_plain": {
+        "all_inputs": {
+          "roc_auc": {
+            "mean": 0.8757,
+            "sd": 0.0224
+          },
+          "pr_auc": {
+            "mean": 0.8827,
+            "sd": 0.0215
+          },
+          "brier": {
+            "mean": 0.1404,
+            "sd": 0.0139
+          },
+          "accuracy": {
+            "mean": 0.8004,
+            "sd": 0.032
+          },
+          "sensitivity": {
+            "mean": 0.8349,
+            "sd": 0.0411
+          },
+          "specificity": {
+            "mean": 0.7576,
+            "sd": 0.0546
+          }
+        },
+        "age_sex_bp_only": {
+          "roc_auc": {
+            "mean": 0.7029,
+            "sd": 0.0356
+          },
+          "pr_auc": {
+            "mean": 0.7018,
+            "sd": 0.0407
+          },
+          "brier": {
+            "mean": 0.3051,
+            "sd": 0.0162
+          },
+          "accuracy": {
+            "mean": 0.5533,
+            "sd": 0.0022
+          },
+          "sensitivity": {
+            "mean": 1.0,
+            "sd": 0.0
+          },
+          "specificity": {
+            "mean": 0.0,
+            "sd": 0.0
+          }
+        },
+        "age_sex_bp_chest_pain": {
+          "roc_auc": {
+            "mean": 0.8283,
+            "sd": 0.0223
+          },
+          "pr_auc": {
+            "mean": 0.8176,
+            "sd": 0.029
+          },
+          "brier": {
+            "mean": 0.2045,
+            "sd": 0.015
+          },
+          "accuracy": {
+            "mean": 0.6855,
+            "sd": 0.0401
+          },
+          "sensitivity": {
+            "mean": 0.964,
+            "sd": 0.025
+          },
+          "specificity": {
+            "mean": 0.3408,
+            "sd": 0.1024
+          }
+        },
+        "random_30pct_missing": {
+          "roc_auc": {
+            "mean": 0.8475,
+            "sd": 0.0251
+          },
+          "pr_auc": {
+            "mean": 0.8623,
+            "sd": 0.0275
+          },
+          "brier": {
+            "mean": 0.1656,
+            "sd": 0.0127
+          },
+          "accuracy": {
+            "mean": 0.7612,
+            "sd": 0.0309
+          },
+          "sensitivity": {
+            "mean": 0.8978,
+            "sd": 0.0247
+          },
+          "specificity": {
+            "mean": 0.5921,
+            "sd": 0.0556
+          }
+        },
+        "random_50pct_missing": {
+          "roc_auc": {
+            "mean": 0.7997,
+            "sd": 0.0347
+          },
+          "pr_auc": {
+            "mean": 0.8117,
+            "sd": 0.0319
+          },
+          "brier": {
+            "mean": 0.2034,
+            "sd": 0.016
+          },
+          "accuracy": {
+            "mean": 0.6967,
+            "sd": 0.0305
+          },
+          "sensitivity": {
+            "mean": 0.943,
+            "sd": 0.0241
+          },
+          "specificity": {
+            "mean": 0.3918,
+            "sd": 0.0595
+          }
+        }
+      },
+      "logreg_baseline": {
+        "all_inputs": {
+          "roc_auc": {
+            "mean": 0.8714,
+            "sd": 0.0215
+          },
+          "pr_auc": {
+            "mean": 0.8837,
+            "sd": 0.0256
+          },
+          "brier": {
+            "mean": 0.1431,
+            "sd": 0.0126
+          },
+          "accuracy": {
+            "mean": 0.7986,
+            "sd": 0.0196
+          },
+          "sensitivity": {
+            "mean": 0.8284,
+            "sd": 0.0246
+          },
+          "specificity": {
+            "mean": 0.7615,
+            "sd": 0.0381
+          }
+        },
+        "age_sex_bp_only": {
+          "roc_auc": {
+            "mean": 0.733,
+            "sd": 0.0191
+          },
+          "pr_auc": {
+            "mean": 0.7482,
+            "sd": 0.0246
+          },
+          "brier": {
+            "mean": 0.2111,
+            "sd": 0.0051
+          },
+          "accuracy": {
+            "mean": 0.6627,
+            "sd": 0.0211
+          },
+          "sensitivity": {
+            "mean": 0.8769,
+            "sd": 0.0323
+          },
+          "specificity": {
+            "mean": 0.3975,
+            "sd": 0.0553
+          }
+        },
+        "age_sex_bp_chest_pain": {
+          "roc_auc": {
+            "mean": 0.8234,
+            "sd": 0.0191
+          },
+          "pr_auc": {
+            "mean": 0.8376,
+            "sd": 0.0199
+          },
+          "brier": {
+            "mean": 0.1847,
+            "sd": 0.0084
+          },
+          "accuracy": {
+            "mean": 0.7496,
+            "sd": 0.0235
+          },
+          "sensitivity": {
+            "mean": 0.7125,
+            "sd": 0.0421
+          },
+          "specificity": {
+            "mean": 0.7956,
+            "sd": 0.0417
+          }
+        },
+        "random_30pct_missing": {
+          "roc_auc": {
+            "mean": 0.8393,
+            "sd": 0.0269
+          },
+          "pr_auc": {
+            "mean": 0.859,
+            "sd": 0.0267
+          },
+          "brier": {
+            "mean": 0.1631,
+            "sd": 0.0133
+          },
+          "accuracy": {
+            "mean": 0.7598,
+            "sd": 0.0225
+          },
+          "sensitivity": {
+            "mean": 0.8507,
+            "sd": 0.0268
+          },
+          "specificity": {
+            "mean": 0.6473,
+            "sd": 0.0332
+          }
+        },
+        "random_50pct_missing": {
+          "roc_auc": {
+            "mean": 0.7943,
+            "sd": 0.0263
+          },
+          "pr_auc": {
+            "mean": 0.8171,
+            "sd": 0.0297
+          },
+          "brier": {
+            "mean": 0.1857,
+            "sd": 0.0113
+          },
+          "accuracy": {
+            "mean": 0.7174,
+            "sd": 0.0283
+          },
+          "sensitivity": {
+            "mean": 0.869,
+            "sd": 0.0327
+          },
+          "specificity": {
+            "mean": 0.5296,
+            "sd": 0.055
+          }
+        }
+      }
+    }
+  },
+  "band_calibration_out_of_fold": {
+    "all_inputs": {
+      "low": {
+        "n": 947,
+        "observed_disease_rate": 0.147
+      },
+      "moderate": {
+        "n": 587,
+        "observed_disease_rate": 0.571
+      },
+      "high": {
+        "n": 1226,
+        "observed_disease_rate": 0.859
+      }
+    },
+    "age_sex_bp_only": {
+      "low": {
+        "n": 411,
+        "observed_disease_rate": 0.251
+      },
+      "moderate": {
+        "n": 1243,
+        "observed_disease_rate": 0.516
+      },
+      "high": {
+        "n": 1106,
+        "observed_disease_rate": 0.708
+      }
+    },
+    "age_sex_bp_chest_pain": {
+      "low": {
+        "n": 783,
+        "observed_disease_rate": 0.151
+      },
+      "moderate": {
+        "n": 660,
+        "observed_disease_rate": 0.538
+      },
+      "high": {
+        "n": 1317,
+        "observed_disease_rate": 0.8
+      }
+    },
+    "random_30pct_missing": {
+      "low": {
+        "n": 830,
+        "observed_disease_rate": 0.158
+      },
+      "moderate": {
+        "n": 735,
+        "observed_disease_rate": 0.535
+      },
+      "high": {
+        "n": 1195,
+        "observed_disease_rate": 0.839
+      }
+    },
+    "random_50pct_missing": {
+      "low": {
+        "n": 707,
+        "observed_disease_rate": 0.194
+      },
+      "moderate": {
+        "n": 864,
+        "observed_disease_rate": 0.501
+      },
+      "high": {
+        "n": 1189,
+        "observed_disease_rate": 0.805
+      }
+    }
+  },
+  "leave_one_site_out_roc_auc": {
+    "Cleveland (USA)": {
+      "n": 303,
+      "roc_auc": 0.8593
+    },
+    "Hungary": {
+      "n": 294,
+      "roc_auc": 0.8582
+    },
+    "Switzerland": {
+      "n": 123,
+      "roc_auc": 0.7902
+    },
+    "VA Long Beach (USA)": {
+      "n": 200,
+      "roc_auc": 0.7265
+    }
+  },
+  "feature_importance": {
+    "age": 0.1344,
+    "sex": 0.0514,
+    "cp": 0.1882,
+    "trestbps": 0.0888,
+    "chol": 0.113,
+    "fbs": 0.0292,
+    "restecg": 0.0375,
+    "thalach": 0.1424,
+    "exang": 0.0922,
+    "oldpeak": 0.1228
+  },
+  "limitations": [
+    "Trained on ~920 patients from four hospitals, collected mostly in the 1980s.",
+    "Not validated for CliniScribe's patient population; probabilities are not calibrated risk.",
+    "Research prototype for decision support; never a diagnosis and never a substitute for clinical judgement.",
+    "Switzerland and VA sites contain mostly positive cases, which affects how the data generalises."
+  ]
+}

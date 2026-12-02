@@ -1,9 +1,18 @@
 "use client";
 
+import { useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useQuery } from "@tanstack/react-query";
-import { AlertTriangle, ArrowLeft, Check, Download, Loader2, ShieldAlert } from "lucide-react";
+import {
+  AlertTriangle,
+  ArrowLeft,
+  CalendarPlus,
+  Check,
+  Download,
+  Loader2,
+  ShieldAlert,
+} from "lucide-react";
 
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -34,7 +43,9 @@ import {
   VitalsTrendChart,
 } from "./results-visuals";
 import { AttachedDocumentsGallery, BodyMapCard } from "./results-imagery";
+import { FollowUpPanel, ScheduleFollowUpDialog } from "./follow-up-panel";
 import { HeartRiskCard } from "./heart-risk-card";
+import { useFollowUps } from "../hooks/use-follow-ups";
 import { ResultsHero } from "./results-hero";
 
 function EntityList({ items, emptyLabel }: { items: AiEntityItem[]; emptyLabel: string }) {
@@ -79,6 +90,8 @@ function OverviewCard({ title, children }: { title: string; children: React.Reac
 }
 
 export function ConsultationResultsView({ consultationId }: { consultationId: string }) {
+  const [followUpOpen, setFollowUpOpen] = useState(false);
+  const followUps = useFollowUps(consultationId);
   const router = useRouter();
   const { data, isLoading, isError } = useConsultationWorkspace(consultationId);
   const actions = useConsultationActions(consultationId);
@@ -136,6 +149,10 @@ export function ConsultationResultsView({ consultationId }: { consultationId: st
   const approved = consultation.status === "approved";
   const canApprove = consultation.status === "pending_review";
   const locked = approved;
+  const canFollowUp = consultation.status === "pending_review" || approved;
+  const nextFollowUp = (followUps.data ?? [])
+    .filter((a) => a.status === "upcoming" || a.status === "checked_in")
+    .sort((a, b) => a.scheduled_at.localeCompare(b.scheduled_at))[0];
   const redFlags = recommendations.filter((r) => r.is_red_flag);
   const severityOrder = ["severe", "moderate", "mild"] as const;
   const highestSeverity =
@@ -176,6 +193,11 @@ export function ConsultationResultsView({ consultationId }: { consultationId: st
               </a>
             </Button>
           )}
+          {canFollowUp && (
+            <Button variant="secondary" onClick={() => setFollowUpOpen(true)}>
+              <CalendarPlus className="h-4 w-4" /> Schedule Follow-up
+            </Button>
+          )}
           {canApprove && (
             <Button onClick={() => actions.approve.mutate()} loading={actions.approve.isPending}>
               <Check className="h-4 w-4" /> Approve Consultation
@@ -206,7 +228,7 @@ export function ConsultationResultsView({ consultationId }: { consultationId: st
         primaryConcern={reasonForVisit}
         highestSeverity={highestSeverity}
         redFlagCount={redFlags.length}
-        followUpDate={report.data?.follow_up_date}
+        followUpDate={nextFollowUp?.scheduled_at ?? report.data?.follow_up_date}
       />
 
       <Tabs defaultValue="overview">
@@ -248,6 +270,12 @@ export function ConsultationResultsView({ consultationId }: { consultationId: st
           <VitalsTrendChart history={vitals_history} />
 
           {docs.length > 0 && <AttachedDocumentsGallery docs={docs} />}
+
+          <FollowUpPanel
+            consultationId={consultationId}
+            canSchedule={canFollowUp}
+            onSchedule={() => setFollowUpOpen(true)}
+          />
 
           <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-3">
             <InsightsBreakdownChart recommendations={recommendations} />
@@ -361,6 +389,18 @@ export function ConsultationResultsView({ consultationId }: { consultationId: st
           <AttachedDocumentsGallery docs={docs} />
         </TabsContent>
       </Tabs>
+      {followUpOpen && (
+        <ScheduleFollowUpDialog
+          open={followUpOpen}
+          onOpenChange={setFollowUpOpen}
+          consultationId={consultationId}
+          context={{
+            patientName: patient.full_name,
+            doctorName: context.doctor_name,
+            hospitalName: context.hospital_name,
+          }}
+        />
+      )}
     </div>
   );
 }

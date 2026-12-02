@@ -5,15 +5,16 @@ from datetime import datetime, timedelta, timezone
 
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.core.exceptions import AppError, NotFoundError
+from app.core.exceptions import AppError, ForbiddenError, NotFoundError
 from app.models.appointment import Appointment
-from app.models.enums import AppointmentStatus, TimelineEventType
+from app.models.consultation import Consultation
+from app.models.enums import AppointmentStatus, AppointmentType, ConsultationStatus, TimelineEventType
 from app.models.patient import TimelineEvent
 from app.repositories.appointment_repository import AppointmentRepository
 from app.repositories.department_repository import DepartmentRepository
 from app.repositories.timeline_event_repository import TimelineEventRepository
 from app.repositories.user_repository import UserRepository
-from app.schemas.appointment_schema import AppointmentCreate
+from app.schemas.appointment_schema import AppointmentCreate, FollowUpCreate
 from app.services.audit_service import record_audit_event
 from app.services.patient_service import get_patient
 
@@ -161,9 +162,11 @@ async def reschedule_appointment(
     scheduled_at: datetime,
     actor_id: uuid.UUID,
     allow_past: bool = False,
+    acting_doctor_id: uuid.UUID | None = None,
 ) -> Appointment:
     repo = AppointmentRepository(db)
     appointment = await get_appointment(db, appointment_id=appointment_id, hospital_id=hospital_id)
+    _ensure_doctor_owns(appointment, acting_doctor_id)
 
     if appointment.status in (AppointmentStatus.completed, AppointmentStatus.cancelled):
         raise InvalidAppointmentStateError("Completed or cancelled appointments cannot be rescheduled.")
@@ -213,9 +216,15 @@ async def check_in_appointment(
 
 
 async def cancel_appointment(
-    db: AsyncSession, *, appointment_id: uuid.UUID, hospital_id: uuid.UUID, actor_id: uuid.UUID
+    db: AsyncSession,
+    *,
+    appointment_id: uuid.UUID,
+    hospital_id: uuid.UUID,
+    actor_id: uuid.UUID,
+    acting_doctor_id: uuid.UUID | None = None,
 ) -> Appointment:
     appointment = await get_appointment(db, appointment_id=appointment_id, hospital_id=hospital_id)
+    _ensure_doctor_owns(appointment, acting_doctor_id)
     if appointment.status == AppointmentStatus.completed:
         raise InvalidAppointmentStateError("Completed appointments cannot be cancelled.")
 
@@ -226,6 +235,141 @@ async def cancel_appointment(
     await record_audit_event(
         db,
         action="appointment_cancelled",
+        user_id=actor_id,
+        hospital_id=hospital_id,
+        entity_type="appointment",
+        entity_id=appointment.id,
+    )
+    return appointment
+
+
+def _ensure_doctor_owns(appointment: Appointment, acting_doctor_id: uuid.UUID | None) -> None:
+    """A doctor may only manage appointments on their own calendar; reception/admin pass None."""
+    if acting_doctor_id is not None and appointment.doctor_id != acting_doctor_id:
+        raise ForbiddenError("You can only manage your own appointments.", error_code="FORBIDDEN")
+
+
+FOLLOW_UP_LABEL = {
+    AppointmentType.follow_up_consultation: "Follow-up consultation",
+    AppointmentType.report_review: "Report review",
+    AppointmentType.investigation_review: "Investigation review",
+    AppointmentType.general_review: "General review",
+}
+
+
+class FollowUpNotAllowedError(AppError):
+    status_code = 409
+    error_code = "FOLLOW_UP_NOT_ALLOWED"
+
+
+async def schedule_follow_up(
+    db: AsyncSession, *, consultation: Consultation, data: FollowUpCreate, actor_id: uuid.UUID
+) -> Appointment:
+    """Books a follow-up for the consultation's own patient, with the treating doctor and department,
+    linked back to the consultation. Nothing is created unless the whole booking succeeds."""
+    if consultation.status not in (ConsultationStatus.pending_review, ConsultationStatus.approved):
+        raise FollowUpNotAllowedError(
+            "A follow-up can be scheduled once the consultation's results are ready for review."
+        )
+    _ensure_not_in_past(data.scheduled_at, allow_past=False)
+
+    repo = AppointmentRepository(db)
+    if await repo.find_conflict(consultation.doctor_id, data.scheduled_at):
+        raise DoctorUnavailableError("This doctor already has an appointment scheduled at that time.")
+
+    now = datetime.now(timezone.utc)
+    appointment = Appointment(
+        hospital_id=consultation.hospital_id,
+        patient_id=consultation.patient_id,
+        doctor_id=consultation.doctor_id,
+        department_id=consultation.department_id,
+        scheduled_at=data.scheduled_at,
+        status=AppointmentStatus.upcoming,
+        appointment_type=data.appointment_type.value,
+        previous_consultation_id=consultation.id,
+        instructions=(data.instructions or "").strip() or None,
+        notes=(data.notes or "").strip() or None,
+        created_by=actor_id,
+        updated_by=actor_id,
+    )
+    await repo.create(appointment)
+
+    await TimelineEventRepository(db).create(
+        TimelineEvent(
+            patient_id=consultation.patient_id,
+            event_type=TimelineEventType.follow_up,
+            event_date=data.scheduled_at,
+            title=f"{FOLLOW_UP_LABEL[data.appointment_type]} scheduled",
+            reference_id=appointment.id,
+            created_at=now,
+        )
+    )
+    await record_audit_event(
+        db,
+        action="follow_up_scheduled",
+        user_id=actor_id,
+        hospital_id=consultation.hospital_id,
+        entity_type="appointment",
+        entity_id=appointment.id,
+        metadata={"consultation_id": str(consultation.id), "type": data.appointment_type.value},
+    )
+    return appointment
+
+
+async def list_follow_ups(
+    db: AsyncSession, *, consultation_id: uuid.UUID, hospital_id: uuid.UUID
+) -> list[Appointment]:
+    return await AppointmentRepository(db).list_by_previous_consultation(consultation_id, hospital_id=hospital_id)
+
+
+async def mark_no_show(
+    db: AsyncSession,
+    *,
+    appointment_id: uuid.UUID,
+    hospital_id: uuid.UUID,
+    actor_id: uuid.UUID,
+    acting_doctor_id: uuid.UUID | None = None,
+) -> Appointment:
+    appointment = await get_appointment(db, appointment_id=appointment_id, hospital_id=hospital_id)
+    _ensure_doctor_owns(appointment, acting_doctor_id)
+    if appointment.status not in (AppointmentStatus.upcoming, AppointmentStatus.checked_in):
+        raise InvalidAppointmentStateError("Only a scheduled appointment can be marked as a no-show.")
+    when = appointment.scheduled_at
+    when = when if when.tzinfo else when.replace(tzinfo=timezone.utc)
+    if when > datetime.now(timezone.utc):
+        raise InvalidAppointmentStateError("An appointment can only be marked as a no-show after its time.")
+    appointment.status = AppointmentStatus.missed
+    appointment.updated_by = actor_id
+    await AppointmentRepository(db).save(appointment)
+    await record_audit_event(
+        db,
+        action="appointment_no_show",
+        user_id=actor_id,
+        hospital_id=hospital_id,
+        entity_type="appointment",
+        entity_id=appointment.id,
+    )
+    return appointment
+
+
+async def mark_completed(
+    db: AsyncSession,
+    *,
+    appointment_id: uuid.UUID,
+    hospital_id: uuid.UUID,
+    actor_id: uuid.UUID,
+    acting_doctor_id: uuid.UUID | None = None,
+) -> Appointment:
+    appointment = await get_appointment(db, appointment_id=appointment_id, hospital_id=hospital_id)
+    _ensure_doctor_owns(appointment, acting_doctor_id)
+    if appointment.status not in (AppointmentStatus.upcoming, AppointmentStatus.checked_in):
+        raise InvalidAppointmentStateError("Only a scheduled appointment can be marked as completed.")
+    appointment.status = AppointmentStatus.completed
+    appointment.updated_by = actor_id
+    await AppointmentRepository(db).save(appointment)
+    await record_audit_event(
+        db,
+        action="appointment_completed",
         user_id=actor_id,
         hospital_id=hospital_id,
         entity_type="appointment",

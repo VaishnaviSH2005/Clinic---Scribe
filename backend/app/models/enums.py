@@ -65,6 +65,13 @@ class AppointmentStatus(str, enum.Enum):
     missed = "missed"
 
 
+class AppointmentType(str, enum.Enum):
+    follow_up_consultation = "follow_up_consultation"
+    report_review = "report_review"
+    investigation_review = "investigation_review"
+    general_review = "general_review"
+
+
 class ConsultationStatus(str, enum.Enum):
     draft = "draft"
     in_progress = "in_progress"

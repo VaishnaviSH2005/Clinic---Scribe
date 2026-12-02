@@ -1,5 +1,22 @@
 export type AppointmentStatus = "upcoming" | "checked_in" | "completed" | "cancelled" | "missed";
 
+export type AppointmentType =
+  "follow_up_consultation" | "report_review" | "investigation_review" | "general_review";
+
+export const APPOINTMENT_TYPE_LABEL: Record<AppointmentType, string> = {
+  follow_up_consultation: "Follow-up Consultation",
+  report_review: "Report Review",
+  investigation_review: "Investigation Review",
+  general_review: "General Review",
+};
+
+export interface FollowUpPayload {
+  scheduled_at: string;
+  appointment_type: AppointmentType;
+  instructions?: string;
+  notes?: string;
+}
+
 export interface Appointment {
   id: string;
   hospital_id: string;
@@ -9,6 +26,10 @@ export interface Appointment {
   scheduled_at: string;
   status: AppointmentStatus;
   checked_in_at: string | null;
+  appointment_type: AppointmentType | null;
+  previous_consultation_id: string | null;
+  instructions: string | null;
+  notes: string | null;
   created_at: string;
 }
 

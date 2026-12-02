@@ -4,6 +4,7 @@ import { useMemo, useState } from "react";
 import { Plus } from "lucide-react";
 
 import { StatusBadge } from "@/components/badges/status-badge";
+import { Badge } from "@/components/ui/badge";
 import { ConfirmDialog } from "@/components/dialogs/confirm-dialog";
 import type { DataTableColumn } from "@/components/tables/data-table";
 import { DataTable } from "@/components/tables/data-table";
@@ -19,7 +20,11 @@ import { useAuth } from "@/features/authentication/hooks/use-auth";
 import { useDepartments } from "@/features/settings/hooks/use-departments";
 import { useDoctors } from "@/features/settings/hooks/use-staff";
 import { formatDateTime } from "@/lib/date";
-import type { Appointment, AppointmentStatus } from "@/types/appointment";
+import {
+  APPOINTMENT_TYPE_LABEL,
+  type Appointment,
+  type AppointmentStatus,
+} from "@/types/appointment";
 
 const PAGE_SIZE = 10;
 
@@ -62,12 +67,21 @@ export default function AppointmentsPage() {
     departmentId: departmentId || undefined,
     status: status || undefined,
   });
-  const { checkIn, cancel } = useAppointmentMutations();
+  const { checkIn, cancel, noShow, complete } = useAppointmentMutations();
 
   const columns: DataTableColumn<Appointment>[] = [
     { header: "Date & time", accessor: (a) => formatDateTime(a.scheduled_at) },
     { header: "Doctor", accessor: (a) => doctorNames.get(a.doctor_id) ?? "—" },
     { header: "Department", accessor: (a) => departmentNames.get(a.department_id) ?? "—" },
+    {
+      header: "Type",
+      accessor: (a) =>
+        a.appointment_type ? (
+          <Badge variant="outline">{APPOINTMENT_TYPE_LABEL[a.appointment_type]}</Badge>
+        ) : (
+          "—"
+        ),
+    },
     { header: "Status", accessor: (a) => <StatusBadge status={a.status} /> },
     {
       header: "Actions",
@@ -83,6 +97,17 @@ export default function AppointmentsPage() {
               Reschedule
             </Button>
           )}
+          {(a.status === "upcoming" || a.status === "checked_in") && (
+            <Button variant="ghost" size="sm" onClick={() => complete.mutate(a.id)}>
+              Complete
+            </Button>
+          )}
+          {(a.status === "upcoming" || a.status === "checked_in") &&
+            new Date(a.scheduled_at).getTime() <= Date.now() && (
+              <Button variant="ghost" size="sm" onClick={() => noShow.mutate(a.id)}>
+                No-show
+              </Button>
+            )}
           {a.status !== "completed" && a.status !== "cancelled" && (
             <Button variant="ghost" size="sm" onClick={() => setCancelTarget(a)}>
               Cancel

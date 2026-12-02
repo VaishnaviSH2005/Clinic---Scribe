@@ -45,6 +45,20 @@ class AppointmentRepository:
         )
         return list(result.scalars().all())
 
+    async def list_by_previous_consultation(
+        self, consultation_id: uuid.UUID, *, hospital_id: uuid.UUID
+    ) -> list[Appointment]:
+        result = await self.db.execute(
+            select(Appointment)
+            .where(
+                Appointment.previous_consultation_id == consultation_id,
+                Appointment.hospital_id == hospital_id,
+                Appointment.deleted_at.is_(None),
+            )
+            .order_by(Appointment.scheduled_at.asc())
+        )
+        return list(result.scalars().all())
+
     async def find_conflict(
         self, doctor_id: uuid.UUID, scheduled_at: datetime, *, exclude_id: uuid.UUID | None = None
     ) -> Appointment | None:

@@ -94,5 +94,23 @@ export function useAppointmentMutations() {
     onError: (error: unknown) => toast.error(friendlyError(error, "Unable to cancel appointment.")),
   });
 
-  return { create, reschedule, checkIn, cancel };
+  const noShow = useMutation({
+    mutationFn: (id: string) => appointmentService.noShow(id),
+    onSuccess: () => {
+      toast.success("Marked as a no-show.");
+      void invalidate();
+    },
+    onError: (error: unknown) => toast.error(friendlyError(error, "Unable to update appointment.")),
+  });
+
+  const complete = useMutation({
+    mutationFn: (id: string) => appointmentService.complete(id),
+    onSuccess: () => {
+      toast.success("Appointment completed.");
+      void invalidate();
+    },
+    onError: (error: unknown) => toast.error(friendlyError(error, "Unable to update appointment.")),
+  });
+
+  return { create, reschedule, checkIn, cancel, noShow, complete };
 }

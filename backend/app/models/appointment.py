@@ -3,7 +3,7 @@
 import uuid
 from datetime import datetime
 
-from sqlalchemy import DateTime, Enum, ForeignKey, Index
+from sqlalchemy import DateTime, Enum, ForeignKey, Index, String, Text
 from sqlalchemy.dialects.postgresql import UUID
 from sqlalchemy.orm import Mapped, mapped_column
 
@@ -32,3 +32,10 @@ class Appointment(UUIDPKMixin, AuditMixin, SoftDeleteMixin, Base):
         Enum(AppointmentStatus, name="appointment_status"), nullable=False, default=AppointmentStatus.upcoming
     )
     checked_in_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    # Follow-ups: NULL for ordinary bookings. A follow-up always points at the consultation it follows.
+    appointment_type: Mapped[str | None] = mapped_column(String(30))
+    previous_consultation_id: Mapped[uuid.UUID | None] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("consultations.id")
+    )
+    instructions: Mapped[str | None] = mapped_column(Text)
+    notes: Mapped[str | None] = mapped_column(Text)

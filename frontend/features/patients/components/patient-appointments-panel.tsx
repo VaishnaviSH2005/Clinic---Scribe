@@ -1,6 +1,7 @@
 "use client";
 
 import { StatusBadge } from "@/components/badges/status-badge";
+import { APPOINTMENT_TYPE_LABEL } from "@/types/appointment";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Skeleton } from "@/components/ui/skeleton";
 import { formatDateTime } from "@/lib/date";
@@ -29,7 +30,15 @@ export function PatientAppointmentsPanel({ patientId }: { patientId: string }) {
           <ul className="flex flex-col divide-y divide-border">
             {appointments.map((a) => (
               <li key={a.id} className="flex items-center justify-between py-3">
-                <p className="text-body text-text-primary">{formatDateTime(a.scheduled_at)}</p>
+                <div>
+                  <p className="text-body text-text-primary">{formatDateTime(a.scheduled_at)}</p>
+                  {a.appointment_type && (
+                    <p className="text-caption text-text-secondary">
+                      {APPOINTMENT_TYPE_LABEL[a.appointment_type]}
+                      {a.instructions ? ` · ${a.instructions}` : ""}
+                    </p>
+                  )}
+                </div>
                 <StatusBadge status={a.status} />
               </li>
             ))}

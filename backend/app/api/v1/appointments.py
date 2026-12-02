@@ -19,6 +19,12 @@ router = APIRouter(prefix="/appointments", tags=["appointments"])
 ALL_STAFF = (RoleName.hospital_admin, RoleName.doctor, RoleName.receptionist)
 CREATE_ROLES = (RoleName.receptionist, RoleName.doctor, RoleName.hospital_admin)
 MANAGE_ROLES = (RoleName.receptionist, RoleName.hospital_admin)
+# Doctors may also reschedule/cancel/close appointments, but only on their own calendar.
+MANAGE_OR_DOCTOR = (RoleName.receptionist, RoleName.hospital_admin, RoleName.doctor)
+
+
+def _own_calendar_only(current: CurrentUser) -> uuid.UUID | None:
+    return current.user.id if current.role == RoleName.doctor else None
 
 
 @router.post("")
@@ -81,7 +87,7 @@ async def reschedule_appointment(
     appointment_id: uuid.UUID,
     body: AppointmentReschedule,
     db: AsyncSession = Depends(get_db),
-    current: CurrentUser = Depends(require_roles(*MANAGE_ROLES)),
+    current: CurrentUser = Depends(require_roles(*MANAGE_OR_DOCTOR)),
 ) -> ApiResponse[AppointmentOut]:
     appointment = await appointment_service.reschedule_appointment(
         db,
@@ -90,6 +96,7 @@ async def reschedule_appointment(
         scheduled_at=body.scheduled_at,
         actor_id=current.user.id,
         allow_past=body.allow_past,
+        acting_doctor_id=_own_calendar_only(current),
     )
     await db.commit()
     return ApiResponse(
@@ -114,12 +121,50 @@ async def check_in_appointment(
 async def cancel_appointment(
     appointment_id: uuid.UUID,
     db: AsyncSession = Depends(get_db),
-    current: CurrentUser = Depends(require_roles(*MANAGE_ROLES)),
+    current: CurrentUser = Depends(require_roles(*MANAGE_OR_DOCTOR)),
 ) -> ApiResponse[AppointmentOut]:
     appointment = await appointment_service.cancel_appointment(
-        db, appointment_id=appointment_id, hospital_id=current.hospital, actor_id=current.user.id
+        db,
+        appointment_id=appointment_id,
+        hospital_id=current.hospital,
+        actor_id=current.user.id,
+        acting_doctor_id=_own_calendar_only(current),
     )
     await db.commit()
     return ApiResponse(
         data=AppointmentOut.model_validate(appointment), message="Appointment cancelled successfully."
     )
+
+
+@router.patch("/{appointment_id}/no-show")
+async def mark_no_show(
+    appointment_id: uuid.UUID,
+    db: AsyncSession = Depends(get_db),
+    current: CurrentUser = Depends(require_roles(*MANAGE_OR_DOCTOR)),
+) -> ApiResponse[AppointmentOut]:
+    appointment = await appointment_service.mark_no_show(
+        db,
+        appointment_id=appointment_id,
+        hospital_id=current.hospital,
+        actor_id=current.user.id,
+        acting_doctor_id=_own_calendar_only(current),
+    )
+    await db.commit()
+    return ApiResponse(data=AppointmentOut.model_validate(appointment), message="Marked as a no-show.")
+
+
+@router.patch("/{appointment_id}/complete")
+async def mark_completed(
+    appointment_id: uuid.UUID,
+    db: AsyncSession = Depends(get_db),
+    current: CurrentUser = Depends(require_roles(*MANAGE_OR_DOCTOR)),
+) -> ApiResponse[AppointmentOut]:
+    appointment = await appointment_service.mark_completed(
+        db,
+        appointment_id=appointment_id,
+        hospital_id=current.hospital,
+        actor_id=current.user.id,
+        acting_doctor_id=_own_calendar_only(current),
+    )
+    await db.commit()
+    return ApiResponse(data=AppointmentOut.model_validate(appointment), message="Appointment completed.")

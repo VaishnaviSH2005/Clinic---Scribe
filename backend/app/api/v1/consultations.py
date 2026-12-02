@@ -19,6 +19,7 @@ from app.repositories.ai_recommendation_repository import AiRecommendationReposi
 from app.repositories.clinical_summary_repository import ClinicalSummaryRepository
 from app.repositories.soap_note_repository import SoapNoteRepository
 from app.schemas.ai_schema import AiEntityOut, AiRecommendationOut, ClinicalSummaryOut, SoapNoteOut
+from app.schemas.appointment_schema import AppointmentOut, FollowUpCreate
 from app.schemas.consultation_schema import (
     ConsultationContextOut,
     ConsultationOut,
@@ -30,7 +31,7 @@ from app.schemas.consultation_schema import (
 )
 from app.schemas.response import ApiListResponse, ApiResponse, Pagination
 from app.schemas.risk_schema import RiskAssessmentOut, RiskRunRequest, RiskStateOut
-from app.services import ai_pipeline_service, consultation_service, risk_service
+from app.services import ai_pipeline_service, appointment_service, consultation_service, risk_service
 
 router = APIRouter(prefix="/consultations", tags=["consultations"])
 
@@ -126,6 +127,38 @@ async def get_consultation_workspace(
             ],
         )
     )
+
+
+@router.get("/{consultation_id}/follow-ups")
+async def list_follow_ups(
+    consultation_id: uuid.UUID,
+    db: AsyncSession = Depends(get_db),
+    current: CurrentUser = Depends(require_roles(RoleName.doctor)),
+) -> ApiResponse[list[AppointmentOut]]:
+    consultation, _transcript, _patient = await consultation_service.get_workspace(
+        db, consultation_id=consultation_id, hospital_id=current.hospital, doctor_id=current.user.id
+    )
+    rows = await appointment_service.list_follow_ups(
+        db, consultation_id=consultation.id, hospital_id=current.hospital
+    )
+    return ApiResponse(data=[AppointmentOut.model_validate(a) for a in rows])
+
+
+@router.post("/{consultation_id}/follow-ups")
+async def schedule_follow_up(
+    consultation_id: uuid.UUID,
+    body: FollowUpCreate,
+    db: AsyncSession = Depends(get_db),
+    current: CurrentUser = Depends(require_roles(RoleName.doctor)),
+) -> ApiResponse[AppointmentOut]:
+    consultation, _transcript, _patient = await consultation_service.get_workspace(
+        db, consultation_id=consultation_id, hospital_id=current.hospital, doctor_id=current.user.id
+    )
+    appointment = await appointment_service.schedule_follow_up(
+        db, consultation=consultation, data=body, actor_id=current.user.id
+    )
+    await db.commit()
+    return ApiResponse(data=AppointmentOut.model_validate(appointment), message="Follow-up scheduled.")
 
 
 @router.get("/{consultation_id}/risk")

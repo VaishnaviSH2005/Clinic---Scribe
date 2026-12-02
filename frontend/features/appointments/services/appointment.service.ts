@@ -52,4 +52,6 @@ export const appointmentService = {
     apiClient.patch<Appointment>(`/appointments/${id}`, payload),
   checkIn: (id: string) => apiClient.patch<Appointment>(`/appointments/${id}/check-in`),
   cancel: (id: string) => apiClient.patch<Appointment>(`/appointments/${id}/cancel`),
+  noShow: (id: string) => apiClient.patch<Appointment>(`/appointments/${id}/no-show`),
+  complete: (id: string) => apiClient.patch<Appointment>(`/appointments/${id}/complete`),
 };

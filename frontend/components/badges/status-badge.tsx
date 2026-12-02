@@ -22,10 +22,16 @@ const VARIANTS: Record<string, "success" | "warning" | "danger" | "outline" | "d
   approved: "success",
 };
 
+// Display names where the stored value is not what a user expects to read.
+const LABELS: Record<string, string> = {
+  upcoming: "Scheduled",
+  missed: "No-show",
+};
+
 export function StatusBadge({ status }: { status: string }) {
   return (
     <Badge variant={VARIANTS[status] ?? "outline"} className="capitalize">
-      {status.replace("_", " ")}
+      {LABELS[status] ?? status.replace("_", " ")}
     </Badge>
   );
 }

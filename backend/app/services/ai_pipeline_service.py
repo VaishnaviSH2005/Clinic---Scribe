@@ -19,10 +19,12 @@ Design invariants (Ch17.6 / Ch10.15):
   enforced by `consultation_service`).
 """
 
+import asyncio
 import uuid
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
+from pydantic import BaseModel
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -39,7 +41,7 @@ from app.models.consultation import (
     ConsultationTranscript,
     SoapNote,
 )
-from app.models.enums import ConfidenceLevel, ConsultationStatus, RecommendationType
+from app.models.enums import ConfidenceLevel, ConsultationStatus, NotificationType, RecommendationType
 from app.repositories.ai_entity_repository import AiEntityRepository
 from app.repositories.ai_recommendation_repository import AiRecommendationRepository
 from app.repositories.audit_log_repository import AuditLogRepository
@@ -52,6 +54,14 @@ from app.repositories.soap_note_repository import SoapNoteRepository
 from app.schemas.ai_schema import AiHistoryEntryOut, AiStatusOut, SoapEditRequest, SummaryEditRequest
 from app.services.audit_service import record_audit_event
 
+REJECTION_TEXT = (
+    "This audio does not appear to contain a suitable clinical consultation. "
+    "Please upload a doctor-patient recording."
+)
+STAGE_VALIDATE_AUDIO = "validate_audio"
+STAGE_CLINICAL_RELEVANCE = "clinical_relevance"
+STAGE_TRANSLATE = "translate"
+STAGE_VERIFY_TRANSLATION = "verify_translation"
 STAGE_TRANSCRIBE = "transcribe"
 STAGE_CLEAN_TRANSCRIPT = "clean_transcript"
 STAGE_EXTRACT_ENTITIES = "extract_entities"
@@ -61,6 +71,7 @@ STAGE_GENERATE_RECOMMENDATIONS = "generate_recommendations"
 
 RETRYABLE_STAGES = (
     STAGE_TRANSCRIBE,
+    STAGE_TRANSLATE,
     STAGE_EXTRACT_ENTITIES,
     STAGE_GENERATE_SOAP,
     STAGE_GENERATE_SUMMARY,
@@ -112,9 +123,19 @@ async def _stage_transcribe(
     from speech.transcriber import get_transcriber
 
     try:
-        transcriber = get_transcriber(settings.stt_provider)
+        model_size = (
+            settings.whisper_model_size_kn if consultation.language == "kn" else settings.whisper_model_size
+        )
+        transcriber = get_transcriber(
+            settings.stt_provider,
+            model_size=model_size,
+            device=settings.whisper_device,
+            compute_type=settings.whisper_compute_type,
+        )
         audio_path = _resolve_audio_path(transcript.audio_file_url)
-        segments = transcriber.transcribe(str(audio_path))
+        # CPU-bound and slow for larger models: keep the event loop free.
+        segments = await asyncio.to_thread(transcriber.transcribe, str(audio_path), consultation.language)
+        transcript.detected_language = getattr(transcriber, "used_language", None) or consultation.language
         transcript.raw_transcript = list(segments)
         transcript.cleaned_transcript = None  # force re-clean below
         transcript.updated_at = _now()
@@ -138,7 +159,9 @@ async def _stage_transcribe(
     return True
 
 
-async def _stage_clean_transcript(db: AsyncSession, *, transcript: ConsultationTranscript, force: bool) -> bool:
+async def _stage_clean_transcript(
+    db: AsyncSession, *, consultation: Consultation, transcript: ConsultationTranscript, force: bool
+) -> bool:
     if not transcript.raw_transcript:
         return False
     if transcript.cleaned_transcript is not None and not force:
@@ -146,10 +169,238 @@ async def _stage_clean_transcript(db: AsyncSession, *, transcript: ConsultationT
 
     from speech.cleaner import clean_transcript
 
-    transcript.cleaned_transcript = clean_transcript(transcript.raw_transcript)
+    language = transcript.detected_language or consultation.language
+    if language == "kn":
+        # The clinical NLP/LLM stages are English-only: they work from the machine translation.
+        # Without it (translation failed) there is nothing safe to clean, so downstream stages skip.
+        if not transcript.english_transcript:
+            return False
+        source = transcript.english_transcript
+    else:
+        source = transcript.raw_transcript
+    transcript.cleaned_transcript = clean_transcript(source)
     transcript.updated_at = _now()
     await ConsultationTranscriptRepository(db).save(transcript)
     return True
+
+
+# --------------------------------------------------------------------------------------------
+# Audio gate: validate -> transcribe -> clinical relevance -> (translate). A failed gate returns the
+# consultation to `in_progress` so the doctor can upload a corrected recording; NO clinical content
+# (entities, SOAP, summary, recommendations) is ever produced from audio that failed the gate.
+# --------------------------------------------------------------------------------------------
+
+
+async def _halt(
+    db: AsyncSession, *, consultation: Consultation, stage: str, reason_code: str, message: str
+) -> None:
+    consultation.status = ConsultationStatus.in_progress
+    consultation.updated_by = consultation.doctor_id
+    await ConsultationRepository(db).save(consultation)
+    await _audit(
+        db,
+        consultation=consultation,
+        action="ai_pipeline_halted",
+        user_id=None,
+        metadata={"stage": stage, "reason_code": reason_code, "message": message},
+    )
+    from app.services.notification_service import notify_user
+
+    await notify_user(
+        db,
+        user_id=consultation.doctor_id,
+        notification_type=NotificationType.system.value,
+        title="Recording needs attention",
+        message=message,
+        reference_id=consultation.id,
+    )
+
+
+TRANSLATION_CHECK_TEXT = (
+    "Kannada recordings are machine-translated and can contain errors. Compare the English text with "
+    "the original, correct it if needed, then confirm to generate the clinical notes."
+)
+
+
+def _awaiting_translation_check(consultation: Consultation, transcript: ConsultationTranscript) -> bool:
+    language = transcript.detected_language or consultation.language
+    if language != "kn" or not transcript.english_transcript:
+        return False
+    review = transcript.translation_review or {}
+    return review.get("status") != "confirmed"
+
+
+def _assert_audio_gate_open(transcript: ConsultationTranscript) -> None:
+    """A hard-rejected recording (music, silence, noise...) can never be re-processed; the doctor
+    must upload a corrected recording. Relevance flags can be overridden by the doctor instead."""
+    if transcript.audio_validation and transcript.audio_validation.get("verdict") == "reject":
+        raise AiPipelineNotAvailableError(
+            "This recording was rejected by audio validation. Please upload a corrected recording."
+        )
+
+
+async def _stage_validate_audio(
+    db: AsyncSession, *, consultation: Consultation, transcript: ConsultationTranscript, force: bool
+) -> bool:
+    """True if the audio may continue to transcription."""
+    if not transcript.audio_file_url:
+        return True
+    if transcript.audio_validation is not None and not force:
+        return transcript.audio_validation.get("verdict") != "reject"
+
+    from speech.audio_validation import validate_audio
+
+    audio_path = _resolve_audio_path(transcript.audio_file_url)
+    result = await asyncio.to_thread(validate_audio, str(audio_path))
+    transcript.audio_validation = result.to_dict()
+    transcript.updated_at = _now()
+    await ConsultationTranscriptRepository(db).save(transcript)
+    await _audit(
+        db,
+        consultation=consultation,
+        action="ai_stage_completed",
+        user_id=None,
+        metadata={"stage": STAGE_VALIDATE_AUDIO, "verdict": result.verdict, "reason_code": result.reason_code},
+    )
+    if result.verdict == "reject":
+        await _halt(
+            db,
+            consultation=consultation,
+            stage=STAGE_VALIDATE_AUDIO,
+            reason_code=result.reason_code,
+            message=result.message,
+        )
+        return False
+    return True
+
+
+async def _stage_clinical_relevance(
+    db: AsyncSession, *, consultation: Consultation, transcript: ConsultationTranscript, force: bool
+) -> bool:
+    """True if the transcript may continue to clinical processing."""
+    existing = transcript.clinical_relevance
+    if existing is not None and existing.get("override"):
+        return True  # a doctor knowingly confirmed this is a consultation (audited when requested)
+    if existing is not None and not force:
+        return existing.get("decision") == "proceed"
+    if not transcript.raw_transcript:
+        return False
+
+    from speech.clinical_relevance import assess_relevance
+
+    language = transcript.detected_language or consultation.language
+    try:
+        client = _build_claude_client()
+    except Exception:  # noqa: BLE001 - no LLM configured: assess_relevance falls back to the safe rules
+        client = _NoLlm()
+    result = await assess_relevance(client, list(transcript.raw_transcript), language)
+    transcript.clinical_relevance = result.to_dict()
+    transcript.updated_at = _now()
+    await ConsultationTranscriptRepository(db).save(transcript)
+    await _audit(
+        db,
+        consultation=consultation,
+        action="ai_stage_completed",
+        user_id=None,
+        metadata={
+            "stage": STAGE_CLINICAL_RELEVANCE,
+            "category": result.category,
+            "decision": result.decision,
+            "method": result.method,
+        },
+    )
+    if result.decision != "proceed":
+        message = (
+            REJECTION_TEXT
+            if result.decision == "flag_non_clinical"
+            else "The recording could not be confirmed as a clinical consultation. Please review it."
+        )
+        await _halt(
+            db,
+            consultation=consultation,
+            stage=STAGE_CLINICAL_RELEVANCE,
+            reason_code=result.category,
+            message=message,
+        )
+        return False
+    return True
+
+
+class _NoLlm:
+    """Stand-in used when no LLM is configured, so relevance degrades to its rule-based fallback."""
+
+    async def generate_structured(self, *_args, **_kwargs):
+        raise RuntimeError("No LLM configured.")
+
+
+async def _stage_translate(
+    db: AsyncSession, *, consultation: Consultation, transcript: ConsultationTranscript, force: bool
+) -> bool:
+    """Kannada -> English for the English-only NLP/documentation stages. True if an English
+    transcript is available afterwards (or none is needed)."""
+    language = transcript.detected_language or consultation.language
+    if language != "kn" or not transcript.raw_transcript:
+        return True
+    if transcript.english_transcript and not force:
+        return True
+
+    from speech.translation import translate_segments
+
+    try:
+        translated = await translate_segments(_build_claude_client(), list(transcript.raw_transcript), "kn")
+        transcript.english_transcript = translated
+        transcript.translation_review = {"status": "pending", "edited": False}  # new machine text: re-verify
+        transcript.cleaned_transcript = None  # re-clean from the new English text
+        transcript.updated_at = _now()
+        await ConsultationTranscriptRepository(db).save(transcript)
+        await _audit(
+            db,
+            consultation=consultation,
+            action="ai_stage_completed",
+            user_id=None,
+            metadata={"stage": STAGE_TRANSLATE, "segment_count": len(translated)},
+        )
+        return True
+    except Exception as exc:  # noqa: BLE001
+        logger.warning("AI stage 'translate' failed for consultation %s: %s", consultation.id, exc)
+        await _audit(
+            db,
+            consultation=consultation,
+            action="ai_stage_failed",
+            user_id=None,
+            metadata={"stage": STAGE_TRANSLATE, "error": str(exc)[:300]},
+        )
+        return False
+
+
+async def run_speech_stages(
+    db: AsyncSession, *, consultation: Consultation, transcript: ConsultationTranscript, force: bool
+) -> tuple[AiEntity | None, bool]:
+    """validate -> transcribe -> relevance -> translate -> clean -> entities.
+    Returns (entities, halted). `halted` means the gate stopped the run and the consultation is
+    back in `in_progress`; nothing downstream may run."""
+    if not await _stage_validate_audio(db, consultation=consultation, transcript=transcript, force=False):
+        return None, True
+    await _stage_transcribe(db, consultation=consultation, transcript=transcript, force=force)
+    if transcript.raw_transcript and not await _stage_clinical_relevance(
+        db, consultation=consultation, transcript=transcript, force=False
+    ):
+        return None, True
+    await _stage_translate(db, consultation=consultation, transcript=transcript, force=force)
+    if _awaiting_translation_check(consultation, transcript):
+        # Machine-translated speech is NOT trusted to drive medical documentation on its own: a doctor
+        # must compare it with the original and confirm (or correct) it first.
+        await _halt(
+            db,
+            consultation=consultation,
+            stage=STAGE_VERIFY_TRANSLATION,
+            reason_code="verify_translation",
+            message=TRANSLATION_CHECK_TEXT,
+        )
+        return None, True
+    await _stage_clean_transcript(db, consultation=consultation, transcript=transcript, force=force)
+    entities = await _stage_extract_entities(db, consultation=consultation, transcript=transcript, force=force)
+    return entities, False
 
 
 async def _stage_extract_entities(
@@ -582,6 +833,10 @@ async def run_pipeline(db: AsyncSession, *, consultation_id: uuid.UUID) -> None:
         return
 
     entities = await speech_worker.run(db, consultation_id=consultation_id)
+    if consultation.status != ConsultationStatus.ai_processing:
+        # The audio gate halted the run (consultation is back in `in_progress`): produce nothing more.
+        await db.commit()
+        return
     await summary_worker.run(db, consultation_id=consultation_id, entities=entities)
     await db.commit()
 
@@ -629,14 +884,22 @@ async def run_single_stage(
     if transcript is None:
         raise NotFoundError("Consultation transcript record is missing.", error_code="TRANSCRIPT_NOT_FOUND")
 
-    if stage == STAGE_TRANSCRIBE:
-        # Retrying transcription re-drives the rest of the pipeline too,
-        # since summary/SOAP/recommendations all depend on it (e.g. after a
-        # transient STT or queue failure — see consultation_service.stop_consultation).
-        await _stage_transcribe(db, consultation=consultation, transcript=transcript, force=True)
-        await _stage_clean_transcript(db, transcript=transcript, force=True)
-        entities = await _stage_extract_entities(db, consultation=consultation, transcript=transcript, force=True)
-        if transcript.cleaned_transcript:
+    if stage in (STAGE_TRANSCRIBE, STAGE_TRANSLATE):
+        # Retrying transcription/translation re-drives the rest of the pipeline too, since
+        # summary/SOAP/recommendations all depend on it (e.g. after a transient STT, LLM or queue failure).
+        _assert_audio_gate_open(transcript)
+        if stage == STAGE_TRANSLATE:
+            await _stage_translate(db, consultation=consultation, transcript=transcript, force=True)
+            await _stage_clean_transcript(db, consultation=consultation, transcript=transcript, force=True)
+            entities = await _stage_extract_entities(
+                db, consultation=consultation, transcript=transcript, force=True
+            )
+            halted = False
+        else:
+            entities, halted = await run_speech_stages(
+                db, consultation=consultation, transcript=transcript, force=True
+            )
+        if not halted and transcript.cleaned_transcript:
             context = await _build_context(db, consultation=consultation, transcript=transcript, entities=entities)
             await _stage_generate_soap(db, consultation=consultation, context=context, force=True)
             await _stage_generate_summary(db, consultation=consultation, context=context, force=True)
@@ -661,10 +924,44 @@ async def run_single_stage(
     await db.commit()
 
 
+async def _gate_status(db: AsyncSession, consultation: Consultation) -> AiStatusOut | None:
+    """Surfaces a halted audio gate to the UI (the consultation is `in_progress` again)."""
+    transcript = await ConsultationTranscriptRepository(db).get_by_consultation_id(consultation.id)
+    if transcript is None or not transcript.audio_file_url:
+        return None
+    validation = transcript.audio_validation or {}
+    if validation.get("verdict") == "reject":
+        return AiStatusOut(
+            consultation_status=consultation.status,
+            stage="audio_rejected",
+            degraded=True,
+            reason=validation.get("message"),
+        )
+    relevance = transcript.clinical_relevance or {}
+    if relevance and relevance.get("decision") != "proceed" and not relevance.get("override"):
+        return AiStatusOut(
+            consultation_status=consultation.status,
+            stage="needs_review" if relevance.get("decision") == "review" else "non_clinical",
+            degraded=True,
+            reason=relevance.get("reason"),
+        )
+    if _awaiting_translation_check(consultation, transcript):
+        return AiStatusOut(
+            consultation_status=consultation.status,
+            stage=STAGE_VERIFY_TRANSLATION,
+            degraded=False,
+            reason=TRANSLATION_CHECK_TEXT,
+        )
+    return None
+
+
 async def get_ai_status(db: AsyncSession, *, consultation: Consultation) -> AiStatusOut:
     """Computed AI sub-status — see module docstring for why this is
     derived rather than a stored column."""
     if consultation.status in (ConsultationStatus.draft, ConsultationStatus.in_progress):
+        gate = await _gate_status(db, consultation)
+        if gate is not None:
+            return gate
         return AiStatusOut(consultation_status=consultation.status, stage="recording", degraded=False)
 
     logs = await AuditLogRepository(db).list_by_entity(
@@ -712,6 +1009,142 @@ async def get_ai_status(db: AsyncSession, *, consultation: Consultation) -> AiSt
         )
 
     return AiStatusOut(consultation_status=consultation.status, stage="completed", degraded=False)
+
+
+async def confirm_clinical_relevance(
+    db: AsyncSession, *, consultation_id: uuid.UUID, hospital_id: uuid.UUID, doctor_id: uuid.UUID
+) -> None:
+    """Doctor override for a recording the relevance check flagged (non-clinical / needs review)."""
+    consultation = await ConsultationRepository(db).get_by_id(consultation_id, hospital_id=hospital_id)
+    if consultation is None:
+        raise NotFoundError(
+            "The requested consultation could not be located.", error_code="CONSULTATION_NOT_FOUND"
+        )
+    if consultation.doctor_id != doctor_id:
+        raise AiPipelineNotAvailableError("You do not have permission to access this consultation.")
+    if consultation.status != ConsultationStatus.in_progress:
+        raise AiPipelineNotAvailableError("Only a recording that is waiting for review can be confirmed.")
+    transcript = await ConsultationTranscriptRepository(db).get_by_consultation_id(consultation.id)
+    if transcript is None or not transcript.audio_file_url:
+        raise AiPipelineNotAvailableError("There is no recording to confirm.")
+    _assert_audio_gate_open(transcript)
+    relevance = transcript.clinical_relevance
+    if not relevance or relevance.get("decision") == "proceed":
+        raise AiPipelineNotAvailableError("This recording is not waiting for confirmation.")
+
+    transcript.clinical_relevance = {
+        **relevance,
+        "override": {"by": str(doctor_id), "at": _now().isoformat(timespec="seconds")},
+    }
+    transcript.updated_at = _now()
+    await ConsultationTranscriptRepository(db).save(transcript)
+    consultation.status = ConsultationStatus.ai_processing
+    consultation.updated_by = doctor_id
+    await ConsultationRepository(db).save(consultation)
+    await record_audit_event(
+        db,
+        action="ai_gate_overridden",
+        user_id=doctor_id,
+        hospital_id=hospital_id,
+        entity_type="consultation",
+        entity_id=consultation.id,
+        metadata={"category": relevance.get("category"), "decision": relevance.get("decision")},
+    )
+
+
+class TranslationEdit(BaseModel):
+    i: int
+    text: str
+
+
+async def _translation_target(
+    db: AsyncSession, *, consultation_id: uuid.UUID, hospital_id: uuid.UUID, doctor_id: uuid.UUID
+) -> tuple[Consultation, ConsultationTranscript]:
+    consultation = await ConsultationRepository(db).get_by_id(consultation_id, hospital_id=hospital_id)
+    if consultation is None:
+        raise NotFoundError(
+            "The requested consultation could not be located.", error_code="CONSULTATION_NOT_FOUND"
+        )
+    if consultation.doctor_id != doctor_id:
+        raise AiPipelineNotAvailableError("You do not have permission to access this consultation.")
+    transcript = await ConsultationTranscriptRepository(db).get_by_consultation_id(consultation.id)
+    if (
+        consultation.status != ConsultationStatus.in_progress
+        or transcript is None
+        or not _awaiting_translation_check(consultation, transcript)
+    ):
+        raise AiPipelineNotAvailableError("This consultation has no translation waiting for verification.")
+    return consultation, transcript
+
+
+async def save_translation_edits(
+    db: AsyncSession,
+    *,
+    consultation_id: uuid.UUID,
+    hospital_id: uuid.UUID,
+    doctor_id: uuid.UUID,
+    edits: list[TranslationEdit],
+) -> None:
+    """Doctor corrections to the English translation. Only segment text can change; the Kannada
+    original, timing and segment count are fixed so the correction stays traceable to the audio."""
+    consultation, transcript = await _translation_target(
+        db, consultation_id=consultation_id, hospital_id=hospital_id, doctor_id=doctor_id
+    )
+    segments = [dict(s) for s in (transcript.english_transcript or [])]
+    for edit in edits:
+        text = edit.text.strip()
+        if not 0 <= edit.i < len(segments):
+            raise AiPipelineNotAvailableError(f"Segment {edit.i} does not exist.")
+        if not text or len(text) > 2000:
+            raise AiPipelineNotAvailableError("Each translated line must be 1-2000 characters.")
+        segments[edit.i]["text"] = text
+    transcript.english_transcript = segments
+    transcript.cleaned_transcript = None
+    transcript.manually_edited = True
+    transcript.translation_review = {**(transcript.translation_review or {}), "status": "pending", "edited": True}
+    transcript.updated_at = _now()
+    await ConsultationTranscriptRepository(db).save(transcript)
+    await record_audit_event(
+        db,
+        action="ai_translation_edited",
+        user_id=doctor_id,
+        hospital_id=hospital_id,
+        entity_type="consultation",
+        entity_id=consultation.id,
+        metadata={"segments_changed": len(edits)},
+    )
+
+
+async def confirm_translation(
+    db: AsyncSession, *, consultation_id: uuid.UUID, hospital_id: uuid.UUID, doctor_id: uuid.UUID
+) -> None:
+    """The treating doctor confirms the English text matches the Kannada recording; processing resumes
+    from that doctor-verified text."""
+    consultation, transcript = await _translation_target(
+        db, consultation_id=consultation_id, hospital_id=hospital_id, doctor_id=doctor_id
+    )
+    review = transcript.translation_review or {}
+    transcript.translation_review = {
+        **review,
+        "status": "confirmed",
+        "confirmed_by": str(doctor_id),
+        "confirmed_at": _now().isoformat(timespec="seconds"),
+    }
+    transcript.cleaned_transcript = None
+    transcript.updated_at = _now()
+    await ConsultationTranscriptRepository(db).save(transcript)
+    consultation.status = ConsultationStatus.ai_processing
+    consultation.updated_by = doctor_id
+    await ConsultationRepository(db).save(consultation)
+    await record_audit_event(
+        db,
+        action="ai_translation_confirmed",
+        user_id=doctor_id,
+        hospital_id=hospital_id,
+        entity_type="consultation",
+        entity_id=consultation.id,
+        metadata={"edited": bool(review.get("edited"))},
+    )
 
 
 async def get_ai_history(db: AsyncSession, *, consultation_id: uuid.UUID) -> list[AiHistoryEntryOut]:

@@ -267,11 +267,9 @@ def main() -> None:
         for scenario in SCENARIOS:
             m = cv_summary[model_name][scenario]
             print(
-                
-                    f"  {scenario:24s} AUC {m['roc_auc']['mean']:.3f}+-{m['roc_auc']['sd']:.3f}  "
-                    f"sens {m['sensitivity']['mean']:.2f}  spec {m['specificity']['mean']:.2f}  "
-                    f"brier {m['brier']['mean']:.3f}"
-                
+                f"  {scenario:24s} AUC {m['roc_auc']['mean']:.3f}+-{m['roc_auc']['sd']:.3f}  "
+                f"sens {m['sensitivity']['mean']:.2f}  spec {m['specificity']['mean']:.2f}  "
+                f"brier {m['brier']['mean']:.3f}"
             )
     print("\nleave-one-site-out AUC:", loso)
     print("bands (out-of-fold):", json.dumps(band_table))

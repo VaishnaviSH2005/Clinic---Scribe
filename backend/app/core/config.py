@@ -106,6 +106,8 @@ class Settings(BaseSettings):
     claude_max_retries: int = 2
     claude_timeout_seconds: float = 30.0
     whisper_model_size: str = "small"
+    # Kannada needs a larger model: "small" produces unusable text (measured on test dialogues).
+    whisper_model_size_kn: str = "medium"
     whisper_device: str = "cpu"
     whisper_compute_type: str = "int8"
     ai_queue_key: str = "cliniscribe:ai_pipeline_queue"

@@ -11,6 +11,7 @@ import { FormField } from "@/components/forms/form-field";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
+import { Select } from "@/components/ui/select";
 import { usePatient } from "@/features/patients/hooks/use-patient-detail";
 
 import { useStartConsultation } from "../hooks/use-consultations";
@@ -18,6 +19,7 @@ import { useStartConsultation } from "../hooks/use-consultations";
 const schema = z.object({
   patient_id: z.string().min(1, "Patient is required."),
   chief_complaint: z.string().optional(),
+  language: z.enum(["en", "kn"]),
 });
 type FormValues = z.infer<typeof schema>;
 
@@ -46,7 +48,7 @@ export function StartConsultationDialog({
   } = useForm<FormValues>({ resolver: zodResolver(schema) });
 
   useEffect(() => {
-    if (open) reset({ patient_id: defaultPatientId ?? "", chief_complaint: "" });
+    if (open) reset({ patient_id: defaultPatientId ?? "", chief_complaint: "", language: "en" });
   }, [open, defaultPatientId, reset]);
 
   const onSubmit = (values: FormValues) => {
@@ -54,6 +56,7 @@ export function StartConsultationDialog({
       {
         patient_id: values.patient_id,
         chief_complaint: values.chief_complaint || undefined,
+        language: values.language,
         appointment_id: appointmentId,
       },
       {
@@ -96,6 +99,16 @@ export function StartConsultationDialog({
                 )}
               />
             )}
+          </FormField>
+          <FormField label="Consultation language" htmlFor="language">
+            <Select id="language" {...register("language")}>
+              <option value="en">English</option>
+              <option value="kn">Kannada (ಕನ್ನಡ)</option>
+            </Select>
+            <p className="mt-1 text-caption text-text-secondary">
+              Kannada recordings are transcribed after you stop (no live captions) and machine
+              translated to English for the clinical documentation. Please verify them.
+            </p>
           </FormField>
           <FormField label="Chief complaint (optional)" htmlFor="chief_complaint">
             <Input id="chief_complaint" {...register("chief_complaint")} />

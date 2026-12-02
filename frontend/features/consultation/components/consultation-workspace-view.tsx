@@ -14,6 +14,8 @@ import {
   useConsultationActions,
   useConsultationWorkspace,
 } from "../hooks/use-consultation-workspace";
+import { TranslationReview } from "./translation-review";
+import { AudioGateBanner } from "./audio-gate-banner";
 import { ConsultationDocumentsPanel } from "./consultation-documents-panel";
 import { ConsultationStepper } from "./consultation-stepper";
 import { ConsultationHeader } from "./consultation-header";
@@ -47,13 +49,19 @@ export function ConsultationWorkspaceView({ consultationId }: { consultationId: 
   // Live captions are a best-effort side channel fed from the recorder's microphone tap;
   // recording and the accurate post-Stop transcript never depend on them.
   const live = useLiveCaptions(consultationId);
+  const isKannada = data?.consultation.language === "kn";
   const recorder = useAudioRecorder({ onPcm: live.pushAudio });
   const { connect: connectLive, disconnect: disconnectLive } = live;
   const previousRecorderStatus = useRef(recorder.status);
   useEffect(() => {
     const previous = previousRecorderStatus.current;
     previousRecorderStatus.current = recorder.status;
-    if (recorder.status === "recording" && previous !== "paused" && previous !== "recording") {
+    if (
+      recorder.status === "recording" &&
+      previous !== "paused" &&
+      previous !== "recording" &&
+      !isKannada
+    ) {
       connectLive();
     } else if (
       ["stopped", "idle", "error"].includes(recorder.status) &&
@@ -61,7 +69,7 @@ export function ConsultationWorkspaceView({ consultationId }: { consultationId: 
     ) {
       disconnectLive();
     }
-  }, [recorder.status, connectLive, disconnectLive]);
+  }, [recorder.status, connectLive, disconnectLive, isKannada]);
   const [cancelOpen, setCancelOpen] = useState(false);
 
   const isBusy =
@@ -99,7 +107,14 @@ export function ConsultationWorkspaceView({ consultationId }: { consultationId: 
   const { consultation, transcript, patient, ai_status } = data;
   const isReadOnly = consultation.status === "approved" || consultation.status === "pending_review";
   const hasTranscript = (transcript.cleaned_transcript ?? transcript.raw_transcript).length > 0;
-  const canViewResults = hasTranscript || isReadOnly;
+  const gateStopped = [
+    "audio_rejected",
+    "needs_review",
+    "non_clinical",
+    "verify_translation",
+  ].includes(ai_status.stage);
+  // A recording the audio gate stopped has no clinical results: View Results stays locked.
+  const canViewResults = (hasTranscript || isReadOnly) && !gateStopped;
   const isAiProcessing = consultation.status === "ai_processing";
 
   const handleStartRecording = async () => {
@@ -150,6 +165,16 @@ export function ConsultationWorkspaceView({ consultationId }: { consultationId: 
         </div>
       )}
 
+      <AudioGateBanner
+        aiStatus={ai_status}
+        transcript={transcript}
+        readOnly={consultation.status === "approved"}
+        busy={actions.stop.isPending}
+        onUploadCorrected={(file) => void handleUploadRecording(file)}
+        onConfirmClinical={() => actions.confirmClinical.mutate()}
+        confirming={actions.confirmClinical.isPending}
+      />
+
       {isAiProcessing && (
         <div className="flex items-center gap-2 border-b border-border bg-surface px-6 py-2 text-body text-text-secondary">
           <Loader2 className="h-4 w-4 animate-spin text-primary" />
@@ -172,8 +197,20 @@ export function ConsultationWorkspaceView({ consultationId }: { consultationId: 
             elapsedSeconds={recorder.elapsedSeconds}
             audioLevel={recorder.audioLevel}
           />
+          {ai_status.stage === "verify_translation" && (
+            <TranslationReview
+              original={transcript.raw_transcript}
+              translated={transcript.english_transcript ?? []}
+              edited={!!transcript.translation_review?.edited}
+              saving={actions.saveTranslation.isPending}
+              confirming={actions.confirmTranslation.isPending}
+              onSave={(segments) => actions.saveTranslation.mutate(segments)}
+              onConfirm={() => actions.confirmTranslation.mutate()}
+            />
+          )}
           <TranscriptPanel
             transcript={transcript}
+            language={consultation.language}
             recorderStatus={recorder.status}
             aiStatus={ai_status}
             liveCaptions={live.captions}

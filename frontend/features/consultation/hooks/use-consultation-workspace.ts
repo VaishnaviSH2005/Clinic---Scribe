@@ -122,6 +122,36 @@ export function useConsultationActions(id: string) {
       toast.error(friendlyError(error, "Unable to cancel consultation.")),
   });
 
+  const saveTranslation = useMutation({
+    mutationFn: (segments: { i: number; text: string }[]) =>
+      consultationService.saveTranslation(id, segments),
+    onSuccess: () => {
+      toast.success("Translation saved.");
+      void invalidate();
+    },
+    onError: (error: unknown) =>
+      toast.error(friendlyError(error, "Unable to save the translation.")),
+  });
+
+  const confirmTranslation = useMutation({
+    mutationFn: () => consultationService.confirmTranslation(id),
+    onSuccess: () => {
+      toast.success("Translation confirmed. Generating clinical notes.");
+      void invalidate();
+    },
+    onError: (error: unknown) =>
+      toast.error(friendlyError(error, "Unable to confirm the translation.")),
+  });
+
+  const confirmClinical = useMutation({
+    mutationFn: () => consultationService.confirmClinical(id),
+    onSuccess: () => {
+      toast.success("Processing resumed on your confirmation.");
+      void invalidate();
+    },
+    onError: (error: unknown) => toast.error(friendlyError(error, "Unable to resume processing.")),
+  });
+
   const retryStage = useMutation({
     mutationFn: (stage: AiRetryStage) => consultationService.retryStage(id, stage),
     onSuccess: () => {
@@ -159,6 +189,9 @@ export function useConsultationActions(id: string) {
     approve,
     cancel,
     retryStage,
+    confirmClinical,
+    saveTranslation,
+    confirmTranslation,
     updateSoap,
     updateSummary,
   };

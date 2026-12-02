@@ -7,6 +7,7 @@ job and return immediately; the frontend polls `GET .../status`.
 import uuid
 
 from fastapi import APIRouter, Depends
+from pydantic import BaseModel
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.ai_queue import enqueue_ai_job
@@ -69,6 +70,71 @@ async def retry_transcribe(
     current: CurrentUser = Depends(require_roles(RoleName.doctor)),
 ) -> ApiResponse[None]:
     return await _enqueue_retry(consultation_id, ai_pipeline_service.STAGE_TRANSCRIBE, db, current)
+
+
+@router.post("/translate")
+async def retry_translate(
+    consultation_id: uuid.UUID,
+    db: AsyncSession = Depends(get_db),
+    current: CurrentUser = Depends(require_roles(RoleName.doctor)),
+) -> ApiResponse[None]:
+    return await _enqueue_retry(consultation_id, ai_pipeline_service.STAGE_TRANSLATE, db, current)
+
+
+class TranslationEditsRequest(BaseModel):
+    segments: list[ai_pipeline_service.TranslationEdit]
+
+
+@router.patch("/translation")
+async def edit_translation(
+    consultation_id: uuid.UUID,
+    body: TranslationEditsRequest,
+    db: AsyncSession = Depends(get_db),
+    current: CurrentUser = Depends(require_roles(RoleName.doctor)),
+) -> ApiResponse[None]:
+    await ai_pipeline_service.save_translation_edits(
+        db,
+        consultation_id=consultation_id,
+        hospital_id=current.hospital,
+        doctor_id=current.user.id,
+        edits=body.segments,
+    )
+    await db.commit()
+    return ApiResponse(data=None, message="Translation saved.")
+
+
+@router.post("/confirm-translation")
+async def confirm_translation(
+    consultation_id: uuid.UUID,
+    db: AsyncSession = Depends(get_db),
+    current: CurrentUser = Depends(require_roles(RoleName.doctor)),
+) -> ApiResponse[None]:
+    """The treating doctor confirms the English text of a Kannada recording (audited)."""
+    await ai_pipeline_service.confirm_translation(
+        db, consultation_id=consultation_id, hospital_id=current.hospital, doctor_id=current.user.id
+    )
+    await db.commit()
+    await enqueue_ai_job(consultation_id)
+    return ApiResponse(data=None, message="Translation confirmed. Generating clinical notes.")
+
+
+@router.post("/confirm-clinical")
+async def confirm_clinical(
+    consultation_id: uuid.UUID,
+    db: AsyncSession = Depends(get_db),
+    current: CurrentUser = Depends(require_roles(RoleName.doctor)),
+) -> ApiResponse[None]:
+    """The treating doctor confirms a flagged recording IS a consultation (audited). Never possible for
+    audio rejected by validation (music, silence, noise...)."""
+    await ai_pipeline_service.confirm_clinical_relevance(
+        db,
+        consultation_id=consultation_id,
+        hospital_id=current.hospital,
+        doctor_id=current.user.id,
+    )
+    await db.commit()
+    await enqueue_ai_job(consultation_id)
+    return ApiResponse(data=None, message="Processing resumed on your confirmation.")
 
 
 @router.post("/entities")

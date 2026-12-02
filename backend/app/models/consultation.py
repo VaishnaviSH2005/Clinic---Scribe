@@ -33,6 +33,8 @@ class Consultation(UUIDPKMixin, AuditMixin, SoftDeleteMixin, Base):
         nullable=False,
         default=ConsultationStatus.in_progress,
     )
+    # Spoken language of the consultation: "en" or "kn" (Kannada). Drives STT model + translation.
+    language: Mapped[str] = mapped_column(String(5), nullable=False, default="en", server_default="en")
     chief_complaint: Mapped[str | None] = mapped_column(Text)
     doctor_notes: Mapped[str | None] = mapped_column(Text)
     started_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
@@ -53,6 +55,15 @@ class ConsultationTranscript(UUIDPKMixin, Base):
     audio_duration_seconds: Mapped[int | None]
     stt_provider: Mapped[str] = mapped_column(String(50), nullable=False, default="faster_whisper")
     manually_edited: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
+    detected_language: Mapped[str | None] = mapped_column(String(8))
+    # Machine translation of raw_transcript into English (Kannada consultations only).
+    english_transcript: Mapped[list | None] = mapped_column(JSONB)
+    audio_validation: Mapped[dict | None] = mapped_column(JSONB)
+    clinical_relevance: Mapped[dict | None] = mapped_column(JSONB)
+    # Kannada only: {"status": "pending" | "confirmed", "edited": bool, "confirmed_by", "confirmed_at"}
+    translation_review: Mapped[dict | None] = mapped_column(JSONB)
+    # Earlier uploads kept for traceability: [{audio_file_url, uploaded_at, verdict, reason_code}]
+    audio_attempts: Mapped[list] = mapped_column(JSONB, nullable=False, default=list, server_default="[]")
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
     updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
 

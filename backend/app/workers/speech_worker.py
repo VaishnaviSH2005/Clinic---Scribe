@@ -1,6 +1,6 @@
-"""Background worker stages 1-3: transcribe -> clean_transcript ->
-extract_entities (PRD Ch17.2). Consumed by `pipeline_worker.py`'s process
-loop; the actual stage logic lives in `app.services.ai_pipeline_service`
+"""Background worker stages 1-3: validate_audio -> transcribe -> clinical_relevance ->
+translate (Kannada) -> clean_transcript -> extract_entities (PRD Ch17.2). Consumed by
+`pipeline_worker.py`'s process loop; the actual stage logic lives in `app.services.ai_pipeline_service`
 (single source of truth shared with the doctor-triggered retry endpoints)
 — this module is the thin, named entrypoint the PRD's worker layout expects.
 """
@@ -26,8 +26,7 @@ async def run(db: AsyncSession, *, consultation_id: uuid.UUID) -> AiEntity | Non
     if transcript is None:
         return None
 
-    await ai_pipeline_service._stage_transcribe(db, consultation=consultation, transcript=transcript, force=False)
-    await ai_pipeline_service._stage_clean_transcript(db, transcript=transcript, force=False)
-    return await ai_pipeline_service._stage_extract_entities(
+    entities, _halted = await ai_pipeline_service.run_speech_stages(
         db, consultation=consultation, transcript=transcript, force=False
     )
+    return entities

@@ -20,6 +20,7 @@ import type {
 
 const AI_RETRY_PATHS: Record<AiRetryStage, string> = {
   transcribe: "transcribe",
+  translate: "translate",
   entities: "entities",
   soap: "soap",
   summary: "summary",
@@ -55,6 +56,14 @@ export const consultationService = {
     formData.append("audio_duration_seconds", String(Math.round(durationSeconds)));
     return apiClient.postForm<Consultation>(`/consultations/${id}/stop`, formData);
   },
+
+  saveTranslation: (id: string, segments: { i: number; text: string }[]) =>
+    apiClient.patch<null>(`/consultations/${id}/ai/translation`, { segments }),
+
+  confirmTranslation: (id: string) =>
+    apiClient.post<null>(`/consultations/${id}/ai/confirm-translation`),
+
+  confirmClinical: (id: string) => apiClient.post<null>(`/consultations/${id}/ai/confirm-clinical`),
 
   approve: (id: string) => apiClient.post<Consultation>(`/consultations/${id}/approve`),
 

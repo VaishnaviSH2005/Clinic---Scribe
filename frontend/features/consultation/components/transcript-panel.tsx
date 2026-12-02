@@ -1,11 +1,11 @@
-import { useEffect, useRef } from "react";
+import { useEffect, useRef, useState } from "react";
 import { motion } from "framer-motion";
 import { AlertTriangle, FileAudio, Loader2 } from "lucide-react";
 
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { cn } from "@/lib/utils";
 import type { AiStatus } from "@/types/ai";
-import type { ConsultationTranscript } from "@/types/consultation";
+import type { ConsultationLanguage, ConsultationTranscript } from "@/types/consultation";
 
 import type { RecorderStatus } from "../hooks/use-audio-recorder";
 import type { LiveCaption, LiveCaptionState } from "../hooks/use-live-captions";
@@ -16,6 +16,7 @@ interface TranscriptPanelProps {
   aiStatus: AiStatus;
   liveCaptions: LiveCaption[];
   liveState: LiveCaptionState;
+  language?: ConsultationLanguage;
 }
 
 // Live Transcript (PRD Ch9.6). Renders the AI-generated transcript once the
@@ -27,17 +28,59 @@ export function TranscriptPanel({
   aiStatus,
   liveCaptions,
   liveState,
+  language = "en",
 }: TranscriptPanelProps) {
-  const segments = transcript.cleaned_transcript ?? transcript.raw_transcript;
+  const [view, setView] = useState<"original" | "english">("original");
+  // Kannada consultations keep the original Kannada text and a machine English translation.
+  const isKannada = (transcript.detected_language ?? language) === "kn";
+  const translated = transcript.english_transcript;
+  const showTranslation = isKannada && !!translated && view === "english";
+  const segments = showTranslation
+    ? (translated ?? [])
+    : isKannada
+      ? transcript.raw_transcript
+      : (transcript.cleaned_transcript ?? transcript.raw_transcript);
   const recording = recorderStatus === "recording" || recorderStatus === "paused";
 
   if (segments.length > 0) {
     return (
       <Card>
-        <CardHeader>
+        <CardHeader className="flex-row items-center justify-between space-y-0">
           <CardTitle>Transcript</CardTitle>
+          {isKannada && (
+            <div
+              className="bg-muted flex gap-1 rounded-md p-1"
+              role="tablist"
+              aria-label="Transcript language"
+            >
+              {(["original", "english"] as const).map((option) => (
+                <button
+                  key={option}
+                  type="button"
+                  role="tab"
+                  aria-selected={view === option}
+                  onClick={() => setView(option)}
+                  className={cn(
+                    "rounded px-3 py-1 text-caption font-medium",
+                    view === option
+                      ? "bg-surface text-text-primary shadow-sm"
+                      : "text-text-secondary",
+                  )}
+                >
+                  {option === "original" ? "ಕನ್ನಡ (original)" : "English (translated)"}
+                </button>
+              ))}
+            </div>
+          )}
         </CardHeader>
         <CardContent className="flex flex-col gap-3">
+          {isKannada && (
+            <p className="rounded-md border border-border bg-surface px-3 py-2 text-caption text-text-secondary">
+              {translated
+                ? "The English text is a machine translation of the Kannada recording. The clinical notes are generated from it, so please check it against the original."
+                : "The English translation is not available yet, so no clinical notes could be generated."}
+            </p>
+          )}
           {segments.map((segment, index) => (
             <div key={index} className="flex gap-3 rounded-md border border-border p-3">
               <span className="w-16 shrink-0 text-caption text-text-secondary">
@@ -83,6 +126,9 @@ export function TranscriptPanel({
     icon = <Loader2 className="h-6 w-6 animate-spin text-primary" />;
   } else if (aiStatus.stage === "failed") {
     message = aiStatus.reason ?? "Transcription failed. Use Retry in the AI panel to try again.";
+    icon = <AlertTriangle className="h-6 w-6 text-danger" />;
+  } else if (aiStatus.stage === "audio_rejected") {
+    message = "This recording was not transcribed because it did not pass audio validation.";
     icon = <AlertTriangle className="h-6 w-6 text-danger" />;
   } else if (transcript.audio_file_url) {
     message = "Recording captured. Transcription has not run for this consultation yet.";

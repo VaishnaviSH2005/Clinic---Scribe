@@ -92,6 +92,7 @@ async def start_consultation(
         appointment_id=data.appointment_id,
         department_id=resolved_department_id,
         status=ConsultationStatus.in_progress,
+        language=data.language,
         chief_complaint=data.chief_complaint,
         started_at=now,
         created_by=doctor_id,
@@ -323,6 +324,25 @@ async def stop_consultation(
         relative_url, _extension, _size = await save_audio_upload(
             audio_file, subdir=f"consultations/{consultation.id}"
         )
+        if transcript.audio_file_url:
+            # A replacement recording (e.g. after the audio gate rejected the first one): keep the old
+            # file on record and start clean, so nothing from rejected audio leaks into the new run.
+            validation = transcript.audio_validation or {}
+            transcript.audio_attempts = [
+                *transcript.audio_attempts,
+                {
+                    "audio_file_url": transcript.audio_file_url,
+                    "replaced_at": datetime.now(timezone.utc).isoformat(timespec="seconds"),
+                    "verdict": validation.get("verdict"),
+                    "reason_code": validation.get("reason_code"),
+                },
+            ]
+            transcript.raw_transcript = []
+            transcript.cleaned_transcript = None
+            transcript.english_transcript = None
+            transcript.audio_validation = None
+            transcript.clinical_relevance = None
+            transcript.detected_language = None
         transcript.audio_file_url = relative_url
         transcript.audio_duration_seconds = audio_duration_seconds
         transcript.updated_at = datetime.now(timezone.utc)

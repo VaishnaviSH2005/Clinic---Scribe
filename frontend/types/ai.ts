@@ -103,4 +103,5 @@ export interface AiHistoryEntry {
   metadata: Record<string, unknown> | null;
 }
 
-export type AiRetryStage = "transcribe" | "entities" | "soap" | "summary" | "recommendations";
+export type AiRetryStage =
+  "transcribe" | "translate" | "entities" | "soap" | "summary" | "recommendations";

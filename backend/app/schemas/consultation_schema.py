@@ -2,6 +2,7 @@
 
 import uuid
 from datetime import datetime
+from typing import Literal
 
 from pydantic import BaseModel
 
@@ -17,6 +18,7 @@ from app.schemas.ai_schema import (
 
 class ConsultationStartRequest(BaseModel):
     patient_id: uuid.UUID
+    language: Literal["en", "kn"] = "en"
     appointment_id: uuid.UUID | None = None
     chief_complaint: str | None = None
 
@@ -33,6 +35,12 @@ class TranscriptOut(BaseModel):
     audio_file_url: str | None
     audio_duration_seconds: int | None
     manually_edited: bool
+    detected_language: str | None = None
+    english_transcript: list | None = None
+    audio_validation: dict | None = None
+    clinical_relevance: dict | None = None
+    translation_review: dict | None = None
+    audio_attempts: list = []
 
     model_config = {"from_attributes": True}
 
@@ -45,6 +53,7 @@ class ConsultationOut(BaseModel):
     appointment_id: uuid.UUID | None
     department_id: uuid.UUID
     status: ConsultationStatus
+    language: str = "en"
     chief_complaint: str | None
     doctor_notes: str | None
     started_at: datetime | None

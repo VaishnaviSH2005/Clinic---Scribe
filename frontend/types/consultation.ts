@@ -10,6 +10,36 @@ import type {
 export type ConsultationStatus =
   "draft" | "in_progress" | "ai_processing" | "pending_review" | "approved";
 
+export type ConsultationLanguage = "en" | "kn";
+
+export const LANGUAGE_LABEL: Record<ConsultationLanguage, string> = {
+  en: "English",
+  kn: "Kannada",
+};
+
+export interface AudioValidationResult {
+  verdict: "accept" | "accept_with_warning" | "reject";
+  reason_code: string;
+  message: string;
+  overridable: boolean;
+  warnings: string[];
+  metrics: Record<string, unknown>;
+}
+
+export interface ClinicalRelevance {
+  category:
+    | "clinical_consultation"
+    | "non_clinical_conversation"
+    | "media_or_podcast"
+    | "song_lyrics"
+    | "unclear";
+  confidence: "high" | "medium" | "low";
+  reason: string;
+  method: "llm" | "rules_fallback" | "too_short";
+  decision: "proceed" | "review" | "flag_non_clinical";
+  override?: { by: string; at: string };
+}
+
 export interface Consultation {
   id: string;
   hospital_id: string;
@@ -18,6 +48,7 @@ export interface Consultation {
   appointment_id: string | null;
   department_id: string;
   status: ConsultationStatus;
+  language: ConsultationLanguage;
   chief_complaint: string | null;
   doctor_notes: string | null;
   started_at: string | null;
@@ -34,6 +65,17 @@ export interface ConsultationTranscript {
   audio_file_url: string | null;
   audio_duration_seconds: number | null;
   manually_edited: boolean;
+  detected_language: string | null;
+  english_transcript: TranscriptSegment[] | null;
+  audio_validation: AudioValidationResult | null;
+  clinical_relevance: ClinicalRelevance | null;
+  translation_review: { status: "pending" | "confirmed"; edited?: boolean } | null;
+  audio_attempts: {
+    audio_file_url: string;
+    replaced_at: string;
+    verdict: string | null;
+    reason_code: string | null;
+  }[];
 }
 
 export interface MedicalAlerts {
@@ -87,6 +129,7 @@ export interface ConsultationWorkspace {
 
 export interface ConsultationStartPayload {
   patient_id: string;
+  language?: ConsultationLanguage;
   appointment_id?: string;
   chief_complaint?: string;
 }

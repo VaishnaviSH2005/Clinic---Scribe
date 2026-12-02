@@ -23,8 +23,9 @@ class Transcriber(ABC):
     pipeline (workers/speech_worker.py) depends only on this interface."""
 
     @abstractmethod
-    def transcribe(self, audio_file: str) -> list[TranscriptSegment]:
-        """Return the raw transcript matching consultation_transcripts.raw_transcript
+    def transcribe(self, audio_file: str, language: str | None = None) -> list[TranscriptSegment]:
+        """`language` is an ISO code ("en", "kn") or None to auto-detect.
+        Return the raw transcript matching consultation_transcripts.raw_transcript
         (PRD Ch15.7.2). Low-confidence segments are retained, not dropped
         (Ch10.4 — indicate uncertainty rather than invent words)."""
         raise NotImplementedError
